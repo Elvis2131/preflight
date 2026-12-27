@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fleet: live map</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/map.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>Fleet</h1>
+    <p id="summary"></p>
+    <p id="status" role="status">Connecting</p>
+  </header>
+  <main>
+    <section class="card map" aria-label="Live map">
+      <svg id="map" role="group" aria-label="Vehicles on the map">
+        <g id="grid"></g><g id="trails"></g><g id="marks"></g><g id="vehicles"></g>
+      </svg>
+      <div class="tools">
+        <button type="button" id="closer" aria-label="Closer">+</button>
+        <button type="button" id="further" aria-label="Further away">&minus;</button>
+        <button type="button" id="all">Show all</button>
+      </div>
+      <div class="scale"><span id="scale-bar"></span><span id="scale-text"></span></div>
+      <p class="scale legend">an alert of the last two minutes</p>
+      <p class="empty" id="map-empty">No vehicle has sent a position yet. <code>samples/fleet-tracking/fleet drive</code> starts some.</p>
+    </section>
+
+    <section class="card side" aria-label="Vehicles">
+      <h2>Vehicles</h2>
+      <ul id="list"></ul>
+      <div id="chosen" hidden>
+        <h3 id="chosen-name"></h3>
+        <dl id="chosen-facts"></dl>
+        <div id="actions" class="actions"></div>
+        <ul id="commands"></ul>
+      </div>
+      <p class="hint" id="hint"></p>
+    </section>
+
+    <section class="card" aria-label="Alerts">
+      <h2>Alerts</h2>
+      <ul id="alerts" class="rows"></ul>
+    </section>
+
+    <section class="card" aria-label="Trips">
+      <h2>Trips</h2>
+      <ul id="trips" class="rows"></ul>
+    </section>
+  </main>
+</body>
+</html>
