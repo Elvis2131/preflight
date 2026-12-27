@@ -352,7 +352,7 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 	}
 	rt := &apprun.Runtime{RunID: env.Lab.RunID, Runner: a.RunRunner, ExternalEndpoint: env.ExternalEndpoint, Proxy: env.ExternalEndpoint == "", Upstream: seen.upstream, LocalAWS: here}
 	rt.Front = func(node, address string) string {
-		at, closeIt, err := traffic.OpenFront(address, func(status int, ms int64) { watch.Request(node, status, ms) })
+		at, closeIt, err := traffic.OpenFront(address, func(request string, status int, ms int64) { watch.Request(node, request, status, ms) })
 		if err != nil {
 			return address
 		}

@@ -12,6 +12,7 @@ func TestDiagnoseNamesTheCause(t *testing.T) {
 	put := func(status int, kind, text string) Call {
 		return Call{From: "app", To: "table", Service: "dynamodb", Operation: "PutItem", Resource: "orders", Status: status, ErrorType: kind, ErrorText: text}
 	}
+	gone := func(c Call) Call { c.Gone, c.Ms = true, 40; return c }
 	trace := []string{"starting", "Traceback (most recent call last):", `  File "/app/app.py", line 3, in put`, "KeyError: 'lat'"}
 	for name, c := range map[string]struct {
 		facts    Facts
@@ -35,6 +36,14 @@ func TestDiagnoseNamesTheCause(t *testing.T) {
 		"tried again and it went":  {facts: Facts{Calls: []Call{put(500, "InternalServerError", ""), put(200, "", "")}}},
 		"handled by the app":       {facts: Facts{Status: 200, Calls: []Call{put(400, "ValidationException", "")}}},
 		"condition does not hold":  {facts: Facts{Calls: []Call{put(400, "ConditionalCheckFailedException", "The conditional request failed")}}},
+		"condition in transaction": {facts: Facts{Calls: []Call{put(400, "TransactionCanceledException", "Transaction cancelled, please refer cancellation reasons for specific reasons [None, ConditionalCheckFailed]")}}},
+		"the code gave up":         {facts: Facts{Status: 500, Said: "Internal Server Error", Calls: []Call{gone(put(0, "", "the code did not wait for the answer"))}}, node: "app", kind: KindError, says: "Orders API answered 500: it gave up on the call PutItem after 40 ms, before Orders answered"},
+		"gave up and says why":     {facts: Facts{Status: 500, Calls: []Call{gone(put(0, "", ""))}, Log: trace}, node: "app", kind: KindError, says: "Orders API answered 500: KeyError: 'lat'"},
+		"nobody waited for it":     {facts: Facts{NoAnswer: "timed out after 15 s", Calls: []Call{gone(put(0, "", ""))}}, node: "app", kind: KindNoAnswer, says: "Orders API did not answer: it gave up on the call PutItem after 40 ms, before Orders answered"},
+		"function that gave up":    {facts: Facts{Calls: []Call{gone(put(0, "", ""))}}, node: "app", kind: KindNoAnswer, says: "Orders API failed: it gave up on the call PutItem after 40 ms, before Orders answered"},
+		"gave up, does not matter": {facts: Facts{Status: 200, Calls: []Call{gone(put(0, "", ""))}}},
+		"gave up and tried again":  {facts: Facts{Calls: []Call{gone(put(0, "", "")), put(200, "", "")}}},
+		"gave up after a failure":  {facts: Facts{Status: 500, Calls: []Call{put(500, "InternalServerError", "disk"), gone(put(0, "", ""))}}, node: "table", kind: KindService, says: "Orders could not do the call PutItem of Orders API: InternalServerError: disk", seenBy: "app"},
 		"no answer and no reason":  {facts: Facts{NoAnswer: "timed out after 15 s"}, node: "app", kind: KindNoAnswer, says: "Orders API did not answer: timed out after 15 s"},
 		"an old error in a log":    {facts: Facts{Status: 200, Log: trace}},
 		"unknown thing was called": {facts: Facts{Calls: []Call{{From: "app", Service: "dynamodb", Operation: "PutItem", Resource: "ordrs", Status: 400, ErrorType: "ResourceNotFoundException"}}}, node: "app", kind: KindRefused, says: "Orders API made the call PutItem about ordrs, and the local AWS has nothing of that name."},
@@ -125,6 +134,10 @@ func TestTheSameLineAgainAndAgainIsWrittenOnce(t *testing.T) {
 }
 
 func TestExpectedRefusals(t *testing.T) {
+	transaction := func(reasons string) Call {
+		return Call{Service: "dynamodb", Operation: "TransactWriteItems", Status: 400, ErrorType: "TransactionCanceledException",
+			ErrorText: "Transaction cancelled, please refer cancellation reasons for specific reasons " + reasons}
+	}
 	for _, c := range []struct {
 		call   Call
 		failed bool
@@ -135,6 +148,12 @@ func TestExpectedRefusals(t *testing.T) {
 		{Call{Service: "s3", Operation: "GetObject", Status: 404, ErrorType: "NoSuchBucket"}, true},
 		{Call{Service: "s3", Operation: "HeadObject", Status: 404}, false},
 		{Call{Service: "sqs", Operation: "SendMessage", Status: 0}, true},
+		{transaction("[ConditionalCheckFailed]"), false},
+		{transaction("[None, ConditionalCheckFailed, None, ConditionalCheckFailed]"), false},
+		{transaction("[ConditionalCheckFailed, ValidationError]"), true},
+		{transaction("[TransactionConflict, None]"), true},
+		{transaction("[None, None]"), true},
+		{transaction("[ConditionalCheckFailed, None, No"), true}, // cut off, so the rest is not known
 	} {
 		if c.call.Failed() != c.failed {
 			t.Errorf("%+v: failed = %v", c.call, !c.failed)

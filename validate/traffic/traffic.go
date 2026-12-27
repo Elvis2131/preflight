@@ -42,8 +42,13 @@ type Call struct {
 	// ErrorType and ErrorText are what the local AWS said when it did not do what was asked.
 	ErrorType string `json:"errorType,omitempty"`
 	ErrorText string `json:"errorText,omitempty"`
-	Ms        int64  `json:"ms"`
+	// Gone is true when the code did not wait for the answer. Then there is none, and nobody knows whether one would have come.
+	Gone bool  `json:"gone,omitempty"`
+	Ms   int64 `json:"ms"`
 }
+
+// over is when the call ended.
+func (c Call) over() time.Time { return c.At.Add(time.Duration(c.Ms) * time.Millisecond) }
 
 // Failed reports whether the call did not do what was asked. Some refusals are part of how a program works (Expected).
 func (c Call) Failed() bool { return (c.Status == 0 || c.Status >= 400) && !c.Expected() }
@@ -58,7 +63,8 @@ type Stop struct {
 type Evidence interface {
 	// Covers reports whether all calls that the code of node makes are recorded, so that one which is missing was not made.
 	Covers(node string) bool
-	// CallsSince are the calls made at or after t, the oldest first.
+	// CallsSince are the calls made at or after t, the oldest first, and of those made before it the ones that brought something back
+	// since: a program asks a queue for messages and waits, so its question is often older than the message that answers it.
 	CallsSince(t time.Time) []Call
 	// LogSince is what the code of node wrote at or after t, the oldest first, scrubbed, at most the last 200 lines. A node without a
 	// log has none.

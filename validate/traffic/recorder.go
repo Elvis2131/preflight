@@ -332,12 +332,12 @@ func (s *seen) long() bool {
 }
 
 // OpenFront opens an address on this computer for an app that Docker has published at to. It passes everything on, and tells of each
-// request how it was answered, and after how long: once, when the answer begins, so also for one that never ends. status is 0 when the
-// app did not answer. It is there until close is called.
+// request (its method and path) how it was answered, and after how long: once, when the answer begins, so also for one that never ends.
+// status is 0 when the app did not answer. It is there until close is called.
 //
 // It says nothing of what it cannot judge: a connection that does not speak HTTP (door), an answer of gRPC, which tells only at its end
 // whether the call worked, and an app that does not take the HTTP/2 of a client.
-func OpenFront(to string, heard func(status int, ms int64)) (at string, closeIt func(), err error) {
+func OpenFront(to string, heard func(request string, status int, ms int64)) (at string, closeIt func(), err error) {
 	u, err := url.Parse(to)
 	if err != nil {
 		return "", nil, err
@@ -354,6 +354,7 @@ func OpenFront(to string, heard func(status int, ms int64)) (at string, closeIt 
 		at  time.Time
 		two bool // it came as HTTP/2, and goes on as that: gRPC works with nothing else
 	}
+	name := func(req *http.Request) string { return req.Method + " " + req.URL.Path }
 	of := func(req *http.Request) question { return req.Context().Value(asked{}).(question) }
 	since := func(req *http.Request) int64 { return time.Since(of(req).at).Milliseconds() }
 	one := &http.Transport{DisableCompression: true, MaxIdleConnsPerHost: 20, IdleConnTimeout: 30 * time.Second, ExpectContinueTimeout: time.Second}
@@ -376,13 +377,13 @@ func OpenFront(to string, heard func(status int, ms int64)) (at string, closeIt 
 		FlushInterval: -1, ErrorLog: quiet,
 		ModifyResponse: func(resp *http.Response) error {
 			if !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/grpc") {
-				heard(resp.StatusCode, since(resp.Request))
+				heard(name(resp.Request), resp.StatusCode, since(resp.Request))
 			}
 			return nil
 		},
 		ErrorHandler: func(_ http.ResponseWriter, req *http.Request, _ error) {
 			if req.Context().Err() == nil && !of(req).two { // else the person has closed the page
-				heard(0, since(req))
+				heard(name(req), 0, since(req))
 			}
 			panic(http.ErrAbortHandler) // as Docker does it: the connection ends
 		},

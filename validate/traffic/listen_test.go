@@ -117,7 +117,7 @@ func fronted(t *testing.T, app string) (at string, heard func() []int) {
 	t.Helper()
 	var mu sync.Mutex
 	var all []int
-	at, closeIt, err := OpenFront(app, func(status int, _ int64) { mu.Lock(); all = append(all, status); mu.Unlock() })
+	at, closeIt, err := OpenFront(app, func(_ string, status int, _ int64) { mu.Lock(); all = append(all, status); mu.Unlock() })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestFront_AClientThatIsSilentFirst(t *testing.T) {
 // When the environment ends, so does every connection, also one that is no HTTP or that nobody has used yet.
 func TestFront_ItsEndEndsAll(t *testing.T) {
 	app := tcpApp(t, func(c *net.TCPConn) { _, _ = io.Copy(c, c) })
-	at, closeIt, err := OpenFront(app, func(int, int64) { t.Error("heard something") })
+	at, closeIt, err := OpenFront(app, func(string, int, int64) { t.Error("heard something") })
 	if err != nil {
 		t.Fatal(err)
 	}

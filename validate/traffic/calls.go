@@ -89,7 +89,7 @@ func (x *exchange) calls(shards *iterators) []Call {
 	}
 	var out []Call
 	for _, a := range c.about {
-		n := Call{Service: c.service, Operation: c.operation, Resource: a.resource, Reads: c.reads, Items: a.items, Status: x.status, ErrorType: kind, ErrorText: text}
+		n := Call{Service: c.service, Operation: c.operation, Resource: a.resource, Reads: c.reads, Items: a.items, Status: x.status, ErrorType: kind, ErrorText: text, Gone: x.gone}
 		switch {
 		case n.Status == 0 || n.Status >= 400:
 			if c.reads {
