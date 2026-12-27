@@ -266,7 +266,7 @@ func TestUp_SaysThatNoQueueStartsAFunction(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.ContainsFunc(events, func(e Event) bool {
-		return e.Phase == PhaseNotice && strings.HasPrefix(e.Message, "Nothing starts Worker in the local environment.")
+		return e.Phase == PhaseNotice && strings.HasPrefix(e.Message, "No queue or stream starts Worker in the local environment.")
 	}) {
 		t.Errorf("nothing says that the trigger is off: %+v", events)
 	}
@@ -435,7 +435,7 @@ func TestTriggerOverrides_TheStandInTakesNoMessages(t *testing.T) {
 	// And the person is told, by the names of the drawing.
 	files := map[string][]byte{"main.tf": []byte("# preflight:node q\nresource \"aws_sqs_queue\" \"q\" {}\nresource \"aws_lambda_event_source_mapping\" \"q_fn\" {\n  event_source_arn = aws_sqs_queue.q.arn\n  function_name = aws_lambda_function.fn.arn\n}\n# preflight:node fn\nresource \"aws_lambda_function\" \"fn\" {}\n"),
 		"preflight.tf": []byte("locals {\n  preflight = {\n    nodes = { \"aws_lambda_function.fn\" = { id = \"fn\", label = \"Worker\" } }\n  }\n}\n")}
-	if got := triggersOff(files); !strings.HasPrefix(got, "Nothing starts Worker in the local environment.") {
+	if got := triggersOff(files); !strings.HasPrefix(got, "No queue or stream starts Worker in the local environment.") {
 		t.Errorf("the person is told %q", got)
 	}
 	if got := triggersOff(map[string][]byte{"main.tf": []byte("resource \"aws_sqs_queue\" \"q\" {}\n")}); got != "" {

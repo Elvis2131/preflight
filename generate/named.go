@@ -1,7 +1,7 @@
 package generate
 
 import (
-	"strings"
+	"slices"
 
 	"github.com/hashicorp/hcl/v2"
 
@@ -51,10 +51,18 @@ func signIns(c *structCtx, n core.CanvasNode) string {
 			fronts = append(fronts, c.name(e.From))
 		}
 	}
-	if len(fronts) == 0 {
-		return "an app client. That is what an app signs people in through, and the drawing does not describe one"
+	needs := []string{"an app client. That is what an app signs people in through, and the drawing does not describe one"}
+	if len(fronts) > 0 {
+		needs[0] = "an app client with a secret, a domain for its sign-in page, and a step in the listener of " + listOf(fronts, "and") + " that sends people there. The drawing does not describe them"
 	}
-	return "an app client with a secret, a domain for its sign-in page, and a step in the listener of " + listOf(fronts, "and") + " that sends people there. The drawing does not describe them"
+	// "You can configure your user pool to automatically invoke Lambda functions before their first sign-up, after they complete
+	// authentication, and at several stages in between." (Amazon Cognito Developer Guide,
+	// cognito-user-pools-working-with-lambda-triggers.html, checked 2026-12-25)
+	functions := slices.DeleteFunc(c.sendsTo(n), func(id string) bool { return c.nodes[id].ServiceID != functionService })
+	if len(functions) > 0 {
+		needs = append(needs, "a trigger that starts "+c.names(functions)+". The drawing does not say at which moment of a sign-in")
+	}
+	return sentences(needs)
 }
 
 // queryResults: "query result location that you can specify in Amazon S3" (Amazon Athena User Guide, querying.html, fetched
@@ -96,9 +104,23 @@ func eventRules(c *structCtx, n core.CanvasNode) string {
 // subscriptions: "To receive messages published to a topic, you must subscribe an endpoint to the topic." (Amazon SNS Developer
 // Guide, sns-create-subscribe-endpoint-to-topic.html, fetched 2026-12-26)
 func subscriptions(c *structCtx, n core.CanvasNode) string {
-	to := c.sendsTo(n)
-	if len(to) == 0 {
-		return "a subscription for whoever gets its messages. The drawing does not say who that is"
+	var to, settings []string
+	for _, id := range c.sendsTo(n) {
+		if hasService(c.nodes[id], noSubscriber) {
+			settings = append(settings, id)
+		} else {
+			to = append(to, id)
+		}
 	}
-	return strings.TrimSpace("a subscription for " + c.names(to) + ", and the permission that lets it send there")
+	needs := []string{"a subscription for whoever gets its messages. The drawing does not say who that is"}
+	if len(to) > 0 {
+		needs[0] = "a subscription for " + c.names(to) + ", and the permission that lets it send there"
+	}
+	if len(settings) > 0 {
+		needs = append(needs, "what the drawing has it use "+c.names(settings)+" for. That is a setting of the topic, and not a subscription")
+	}
+	return sentences(needs)
 }
+
+// noSubscriber are services that a topic works with and that cannot subscribe to it (providers/aws/services/sns.yaml).
+var noSubscriber = []string{"aws_service:cloudwatch", "aws_service:cloudtrail", "aws_service:x-ray", "aws_kms_key", bucketService}

@@ -56,7 +56,7 @@ func BuildPCIDSS4Catalog(ir *IR, cat ServiceCatalogue, workload Workload) []Comp
 	// Requirement 5
 	out = append(out, whole("5", "Systems and networks protected from malicious software"))
 	// Requirement 6
-	out = append(out, checkPublicFacingBehindWAF(ir, c("6.4.2", "Public-facing web applications sit behind an automated attack detection and prevention layer", ClassificationPartial), prov)...)
+	out = append(out, checkPublicFacingBehindWAF(ir, cat, c("6.4.2", "Public-facing web applications sit behind an automated attack detection and prevention layer", ClassificationPartial), prov)...)
 	out = append(out, rest("6", "secure development, vulnerability handling, change control"))
 	// Requirement 7
 	out = append(out, checkLeastPrivilege(ir, cat, c("7.2.2", "Access is granted by job function using least privilege", ClassificationPartial), prov)...)

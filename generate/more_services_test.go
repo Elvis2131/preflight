@@ -353,7 +353,7 @@ func TestGenerate_ACacheIsWrittenOnlyAsAWSMakesOne(t *testing.T) {
 	}{
 		"nowhere":     {drawing([]core.CanvasNode{fast}), "a subnet. The drawing has it in none, and AWS then uses the default subnet group of the account"},
 		"two groups":  {drawing(groups, line("1", core.EdgeTypeContainedIn, "fast", "one"), line("2", core.EdgeTypeContainedIn, "fast", "two")), "left out: the drawing puts it in the subnet groups One and Two, and it can stand in only one"},
-		"not written": {drawing([]core.CanvasNode{fast, far, near}, line("1", core.EdgeTypeContainedIn, "fast", "far")), "left out: it stands in Far, which is not in the code"},
+		"not written": {drawing([]core.CanvasNode{fast, far, near}, line("1", core.EdgeTypeContainedIn, "fast", "far")), "left out: the code does not have what it stands in: Far"},
 	} {
 		if got := said(bundleFor(t, tc.doc), "fast"); got != tc.said {
 			t.Errorf("%s: %q, want %q", name, got, tc.said)
@@ -592,5 +592,157 @@ func TestGenerate_AthenaAndTheBucketsItIsDrawnWith(t *testing.T) {
 		if got := said(bundleFor(t, doc(purpose)), "reports"); got != want {
 			t.Errorf("%s: %q, want %q", purpose, got, want)
 		}
+	}
+}
+
+func forPurpose(e core.CanvasEdge, purpose core.ConnectionPurpose) core.CanvasEdge {
+	e.Purpose = purpose
+	return e
+}
+
+// A delivery works with more than the place it delivers to: "Amazon Data Firehose integrates with Amazon CloudWatch Logs so that you
+// can view the specific error logs". (Amazon Data Firehose Developer Guide, monitoring-with-cloudwatch-logs.html)
+func TestGenerate_WhatADeliveryUsesIsNotWhereItDelivers(t *testing.T) {
+	const firehose = "aws_kinesis_firehose_delivery_stream"
+	parts := []core.CanvasNode{of("lake", firehose, core.NodeTypeQueueStream, nil), bucketPart("raw"), bucketPart("spare"),
+		of("logs", "aws_service:cloudwatch", core.NodeTypeExternalDependency, nil), of("key", "aws_kms_key", core.NodeTypeIdentity, nil)}
+	to := func(target string, purpose core.ConnectionPurpose) core.CanvasEdge {
+		return forPurpose(line("to-"+target, core.EdgeTypeReadsWrites, "lake", target), purpose)
+	}
+	for name, tc := range map[string]struct {
+		arrows []core.CanvasEdge
+		said   string
+	}{
+		"its error logs":           {[]core.CanvasEdge{to("raw", ""), to("logs", core.PurposeLogOrExport)}, "what the drawing has it use Logs for."},
+		"error logs, unsaid":       {[]core.CanvasEdge{to("raw", ""), to("logs", "")}, "what the drawing has it use Logs for."},
+		"a key":                    {[]core.CanvasEdge{to("raw", ""), to("key", core.PurposeRequest)}, "what the drawing has it use Key for."},
+		"a bucket for logs":        {[]core.CanvasEdge{to("raw", ""), to("spare", core.PurposeLogOrExport)}, "what the drawing has it use Spare for."},
+		"only a bucket for logs":   {[]core.CanvasEdge{to("raw", core.PurposeLogOrExport)}, ""},
+		"two buckets for copies":   {[]core.CanvasEdge{to("raw", core.PurposeReplication), to("spare", core.PurposeReplication)}, "left out: the drawing has it deliver to Raw and Spare"},
+		"two buckets for its logs": {[]core.CanvasEdge{to("raw", core.PurposeLogOrExport), to("spare", core.PurposeLogOrExport)}, "left out: the drawing has it deliver to Raw and Spare"},
+	} {
+		b := bundleFor(t, drawing(parts, tc.arrows...))
+		if got := said(b, "lake"); !strings.HasPrefix(got, tc.said) || tc.said == "" && got != "" {
+			t.Errorf("%s: %q, want %q first", name, got, tc.said)
+		}
+		if code := resource(b, firehose+".lake"); strings.HasPrefix(tc.said, "left out") != (code == "") || code != "" && !strings.Contains(code, "bucket_arn = aws_s3_bucket.raw.arn") {
+			t.Errorf("%s: the code is %q", name, code)
+		}
+	}
+}
+
+// Both ends of these arrows are in the code, and AWS passes nothing on until somebody turns that on.
+func TestGenerate_AnArrowThatNobodyTurnedOnIsNamed(t *testing.T) {
+	parts := []core.CanvasNode{stream("clicks", nil), stream("orders", nil), tablePart("store", "Store"), queuePart("late", "Late"), bucketPart("raw"), part("fn", "aws_lambda_function", "Fn"),
+		of("lake", "aws_kinesis_firehose_delivery_stream", core.NodeTypeQueueStream, nil), of("bus", "aws_cloudwatch_event_bus", core.NodeTypeQueueStream, nil), part("topic", "aws_sns_topic", "Topic"),
+		of("staff", "aws_cognito_user_pool", core.NodeTypeIdentity, nil), of("wall", "aws_wafv2_web_acl", core.NodeTypeNetworkBoundary, nil),
+		of("logs", "aws_service:cloudwatch", core.NodeTypeExternalDependency, nil), of("trail", "aws_service:cloudtrail", core.NodeTypeExternalDependency, nil)}
+	for i := range parts {
+		if parts[i].ID == "topic" {
+			parts[i].Type = core.NodeTypeQueueStream
+		}
+	}
+	to := func(from, target string) core.CanvasEdge {
+		return line(from+"-"+target, core.EdgeTypeReadsWrites, from, target)
+	}
+	const (
+		on           = "what passes its records on to "
+		setUp        = ". AWS does that only after it is set up, and the code does not do that"
+		subscription = "a subscription for whoever gets its messages. The drawing does not say who that is"
+	)
+	logs := forPurpose(to("wall", "raw"), core.PurposeLogOrExport)
+	for name, tc := range map[string]struct {
+		arrows []core.CanvasEdge
+		from   string
+		said   string
+	}{
+		"a table to a stream":          {[]core.CanvasEdge{to("store", "clicks")}, "store", on + "Clicks" + setUp},
+		"a table to a queue":           {[]core.CanvasEdge{to("store", "late")}, "store", on + "Late" + setUp},
+		"a table to a function too":    {[]core.CanvasEdge{to("store", "clicks"), forPurpose(to("store", "fn"), core.PurposeEvent)}, "store", "or both. It also needs " + on + "Clicks" + setUp},
+		"a stream to a bucket":         {[]core.CanvasEdge{to("clicks", "raw")}, "clicks", on + "Raw" + setUp},
+		"a stream to a queue and more": {[]core.CanvasEdge{to("clicks", "bus"), to("clicks", "late"), to("clicks", "topic")}, "clicks", on + "Bus, Late and Topic" + setUp},
+		"a stream to its delivery":     {[]core.CanvasEdge{to("clicks", "lake"), to("lake", "raw")}, "clicks", ""},
+		"a stream to a function":       {[]core.CanvasEdge{to("clicks", "fn")}, "clicks", ""},
+		"a user pool to a function":    {[]core.CanvasEdge{to("staff", "fn")}, "staff", "the drawing does not describe one. It also needs a trigger that starts Fn. The drawing does not say at which moment of a sign-in"},
+		"the logs of a firewall":       {[]core.CanvasEdge{logs}, "wall", "so it lets every request through. It also needs its logging turned on, to Raw. The code does not do that"},
+		"its logs, unsaid":             {[]core.CanvasEdge{to("wall", "raw")}, "wall", "its logging turned on, to Raw."},
+		"a topic and its logs":         {[]core.CanvasEdge{forPurpose(to("topic", "logs"), core.PurposeLogOrExport)}, "topic", subscription + ". It also needs what the drawing has it use Logs for. That is a setting of the topic, and not a subscription"},
+		"a topic, a queue and logs":    {[]core.CanvasEdge{to("topic", "late"), to("topic", "logs"), to("topic", "trail")}, "topic", "a subscription for Late, and the permission that lets it send there. It also needs what the drawing has it use Logs and Trail for."},
+		"a topic for an archive":       {[]core.CanvasEdge{forPurpose(to("topic", "lake"), core.PurposeLogOrExport), to("lake", "raw")}, "topic", "a subscription for Lake, and"},
+	} {
+		b := bundleFor(t, drawing(parts, tc.arrows...))
+		got := said(b, tc.from)
+		if !strings.Contains(got, tc.said) || tc.said == "" && got != "" {
+			t.Errorf("%s: %q, want %q in it", name, got, tc.said)
+		}
+		if strings.Contains(got, "joins it with Raw") || strings.Contains(got, "for Logs, and the permission") {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+func TestGenerate_EachDeliveryIsNamedWithItsOwnStream(t *testing.T) {
+	delivery := func(id string) core.CanvasNode {
+		return of(id, "aws_kinesis_firehose_delivery_stream", core.NodeTypeQueueStream, nil)
+	}
+	parts := []core.CanvasNode{of("gateway", "aws_service:iot-core", core.NodeTypeExternalDependency, nil), stream("clicks", nil), stream("orders", nil),
+		delivery("lake"), delivery("second"), bucketPart("raw"), tablePart("store", "Store")}
+	to := func(from, target string) core.CanvasEdge {
+		return line(from+"-"+target, core.EdgeTypeReadsWrites, from, target)
+	}
+	arrows := []core.CanvasEdge{to("gateway", "lake"), to("clicks", "lake"), to("lake", "raw"), to("orders", "second"), to("second", "raw")}
+	const one = "left out: the drawing has it send to Lake, which takes records only from Clicks"
+	if got, want := said(bundleFor(t, drawing(parts, append(arrows, to("gateway", "store"))...)), "gateway"), one+". Draw the arrow to that stream"; got != want {
+		t.Errorf("with a table: %q, want %q", got, want)
+	}
+	if got, want := said(bundleFor(t, drawing(parts, append(arrows, to("gateway", "second"))...)), "gateway"), one+", and to Second, which takes records only from Orders. Draw each of these arrows to the stream instead"; got != want {
+		t.Errorf("with two: %q, want %q", got, want)
+	}
+}
+
+// Two IDs of the form a template or a design file gives. The canvas makes none like these.
+func TestGenerate_TwoClustersWithNamesThatRunTogether(t *testing.T) {
+	cluster := func(id string) core.CanvasNode {
+		n := of(id, "aws_eks_cluster", core.NodeTypeContainerWorkload, nil)
+		n.Sizing = map[string]string{"instance_type": "m7g.large", "count": "2"}
+		return n
+	}
+	b := bundleFor(t, inTwoZones(drawing([]core.CanvasNode{cluster("app"), cluster("app_node")}), "app", "app_node"))
+	for _, address := range []string{"aws_eks_node_group.app", "aws_eks_node_group.app_node"} {
+		if resource(b, address) == "" {
+			t.Errorf("%s is not in the code", address)
+		}
+	}
+	validates(t, b)
+}
+
+// A type can stand among the settings of the service as well as among its sizes.
+func TestGenerate_NoWebFirewallForANetworkLoadBalancer(t *testing.T) {
+	for name, state := range map[string]func(*core.CanvasNode){
+		"a size":    func(n *core.CanvasNode) { n.Sizing = map[string]string{"load_balancer_type": "network"} },
+		"a setting": func(n *core.CanvasNode) { n.ServiceSettings = map[string]string{"load_balancer_type": "network"} },
+	} {
+		front := part("front", "aws_lb", "Front")
+		state(&front)
+		b := bundleFor(t, inTwoZones(drawing([]core.CanvasNode{front, of("wall", "aws_wafv2_web_acl", core.NodeTypeNetworkBoundary, nil)}, line("waf", core.EdgeTypeDependsOn, "front", "wall")), "front"))
+		if resource(b, "aws_wafv2_web_acl_association.front_wall") != "" || !strings.HasPrefix(said(b, "wall"), "an Application Load Balancer to protect. Front is one of the type network") {
+			t.Errorf("as %s: %q", name, said(b, "wall"))
+		}
+	}
+}
+
+func TestGenerate_ASizeIsWrittenWithoutTheSpacesAroundIt(t *testing.T) {
+	fast := of("fast", "aws_elasticache_replication_group", core.NodeTypeCache, nil)
+	fast.Sizing = map[string]string{"cache_node_type": "cache.r6g.large ", "count": " 2 "}
+	doc := inTwoZones(drawing([]core.CanvasNode{fast, dnsPart(), tablePart("store", "Store")}, line("a", core.EdgeTypeReadsWrites, "fast", "store")), "fast")
+	got := resource(bundleFor(t, doc), "aws_elasticache_replication_group.fast")
+	for _, want := range []string{`node_type = "cache.r6g.large"`, "num_cache_clusters = 2"} {
+		if !strings.Contains(strings.ReplaceAll(got, `"2"`, "2"), want) {
+			t.Errorf("no %s in %s", want, got)
+		}
+	}
+	sameAnswers(t, doc, awsRegistry(t))
+	if doc.Nodes[0].Sizing["count"] != " 2 " {
+		t.Error("the drawing itself was changed")
 	}
 }

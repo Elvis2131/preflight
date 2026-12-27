@@ -389,7 +389,7 @@ func rulesTakeAll(files map[string][]byte, filled []FilledInput) string {
 	if len(gateways) == 0 {
 		return ""
 	}
-	return "In the local environment each rule of " + listOf(gateways) + " passes on every message (" + query + "). The drawing does not say which message goes where, so a queue that is meant for failed messages gets all of them too. In the export as code you say it."
+	return "In the local environment each rule of " + listOf(gateways) + " passes on every message (" + query + "). The drawing does not say which message goes where, so a queue that is meant for failed messages gets all of them too. In the export as code you choose the messages for each rule."
 }
 
 // triggersOff says that queues and streams start nothing in the local copy, or "" when the bundle has no trigger. A person who
@@ -411,5 +411,5 @@ func triggersOff(files map[string][]byte) string {
 	if len(functions) == 0 {
 		return ""
 	}
-	return "Nothing starts " + listOf(functions) + " in the local environment. A function there is a stand-in that does nothing, so Preflight switches its trigger off, and the messages stay where they are. In the export as code the trigger is on."
+	return "No queue or stream starts " + listOf(functions) + " in the local environment. A function there is a stand-in that does nothing, so Preflight switches its trigger off, and the messages stay where they are. In the export as code the trigger is on."
 }

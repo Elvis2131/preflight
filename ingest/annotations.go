@@ -128,7 +128,7 @@ func parseAnnotations(dir string) (*Annotations, error) {
 // compare takes out what the code no longer says, because a person has changed it since it was written: a value whose arguments
 // are others now, and an arrow whose resource is gone or leads elsewhere. It returns the resources that are still there and do
 // not say what their arrow said. A new target is not read, because only the generator knows how such a resource says it.
-func (a *Annotations) compare(byKey map[string]ParsedResource) (changed []ParsedResource) {
+func (a *Annotations) compare(byKey map[string]ParsedResource, registry providers.Registry) (changed []ParsedResource) {
 	if a == nil {
 		return nil
 	}
@@ -140,12 +140,25 @@ func (a *Annotations) compare(byKey map[string]ParsedResource) (changed []Parsed
 		n.Design = maps.Clone(n.Design)
 		for key, arguments := range n.Wrote {
 			for argument, wrote := range arguments {
-				if r.says(argument) != wrote {
+				if r.says(argument) != wrote || r.unread(argument) {
 					delete(n.Design, key)
 				}
 			}
 		}
 		a.Nodes[address] = n
+	}
+	joins := func(r ParsedResource, e AnnotationEdge) bool {
+		return a.names(r, e.From, byKey, registry) && a.names(r, e.To, byKey, registry)
+	}
+	addresses := slices.Sorted(maps.Keys(byKey))
+	for i, e := range a.Edges {
+		if r, there := byKey[e.By]; e.By == "" || there && joins(r, e) {
+			continue
+		}
+		typ, _, _ := strings.Cut(e.By, ".")
+		if at := slices.IndexFunc(addresses, func(address string) bool { return byKey[address].Type == typ && joins(byKey[address], e) }); at >= 0 {
+			a.Edges[i].By = addresses[at]
+		}
 	}
 	seen := map[string]bool{}
 	a.Edges = slices.DeleteFunc(a.Edges, func(e AnnotationEdge) bool {
@@ -153,7 +166,7 @@ func (a *Annotations) compare(byKey map[string]ParsedResource) (changed []Parsed
 			return false
 		}
 		r, there := byKey[e.By]
-		if there && a.names(r, e.From) && a.names(r, e.To) {
+		if there && joins(r, e) {
 			return false
 		}
 		if there && !seen[e.By] {
@@ -182,10 +195,37 @@ func (r ParsedResource) says(argument string) string {
 	return ""
 }
 
-// names reports whether r says something about the part at this address: it is the part, belongs to it, or refers to it.
-func (a *Annotations) names(r ParsedResource, address string) bool {
-	return r.Key() == address || slices.Contains(a.Nodes[address].Beside, r.Key()) ||
-		slices.ContainsFunc(r.References, func(ref ResourceRef) bool { return ref.Key() == address })
+// unread reports whether an argument, or the block it is in, is declared and cannot be read.
+func (r ParsedResource) unread(argument string) bool {
+	info, declared := r.AttrInfo[argument]
+	block, _, _ := strings.Cut(argument, ".")
+	return declared && info.Shape != ShapeLiteral || r.DynamicBlocks[block]
+}
+
+// names reports whether r says something about the part at this address: it is the part, belongs to it, or refers to it, itself or
+// through a resource that stands for the part.
+func (a *Annotations) names(r ParsedResource, address string, byKey map[string]ParsedResource, registry providers.Registry) bool {
+	if r.Key() == address || slices.Contains(a.Nodes[address].Beside, r.Key()) {
+		return true
+	}
+	through := map[string]string{}
+	refs := slices.Clone(r.References)
+	mapping, mapped := registry.Lookup(r.Type)
+	if !mapped {
+		refs = append(refs, r.InnerReferences...)
+	}
+	for _, m := range mapping.StatesConnections {
+		maps.Copy(through, m.From.Through)
+		maps.Copy(through, m.To.Through)
+	}
+	return slices.ContainsFunc(refs, func(ref ResourceRef) bool {
+		if attribute, standsFor := through[ref.ResourceType]; standsFor {
+			if of, ok := soleReference(byKey[ref.Key()], attribute); ok {
+				ref = of
+			}
+		}
+		return ref.Key() == address
+	})
 }
 
 // states reports whether an arrow of the design is what this resource says.

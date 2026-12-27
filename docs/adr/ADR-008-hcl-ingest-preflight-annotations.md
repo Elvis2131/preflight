@@ -324,13 +324,15 @@ Writing a resource asks for less: its arguments, and what it needs from the part
     or the machines of a cluster. They count as known only while the part itself is in the code.
 - **An arrow says which resource stands for it.** An entry of `edges` may have the key `by`, with the address of that resource: the
   association of a web ACL, a rule of IoT Core, a delivery, or the trigger of a function. The arrow counts as long as the resource is
-  there and refers to both ends. When a person takes it away, the arrow goes too. When they point it elsewhere, the arrow goes, and a
-  resource whose type has no mapping is listed as not checked, because nothing reads where it leads now. An arrow without `by` is kept
-  as before.
+  there and refers to both ends, itself or through one that stands for the part, such as a Lambda alias. When a person gives the
+  resource another name, another one of its type that refers to both ends takes its place. When they take it away, the arrow goes too.
+  When they point it elsewhere, the arrow goes. Then it is read for what it says now when its type has a mapping, and listed as not
+  checked when it has none or cannot be read. An arrow without `by` is kept as before.
 - **Without the annotation nothing changes.** In Terraform that Preflight did not write, these types stay outside the vocabulary.
 - **A choice the drawing does not have is an input or is said.** The query of an IoT rule, the version of Flink, the capacity of a
   stream and the image of a cluster's machines are inputs. The rules of a firewall, the subscribers of a topic, the value of a
-  secret and what an event bus passes on are listed as still needed.
+  secret and what an event bus passes on are listed as still needed. So is what AWS passes on only after somebody turns it on, such as
+  the records of a table to a stream.
 - **What has more than one form is left out, with the reason.** A serverless cache, a delivery to anything but a bucket, and a cluster
   outside every subnet are not written as something else.
 

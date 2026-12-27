@@ -47,12 +47,20 @@ func (c *structCtx) ruleTargets(n core.CanvasNode) (targets, others, closed []st
 }
 
 func devicesWithoutRule(c *structCtx, n core.CanvasNode) string {
-	targets, others, closed := c.ruleTargets(n)
+	targets, _, closed := c.ruleTargets(n)
 	switch {
 	case len(targets) > 0:
 		return ""
-	case len(others) == 0 && len(closed) > 0:
-		return "the drawing has it send to " + c.names(closed) + ", which takes records only from " + c.name(c.readsOnly(closed[0])) + ". Draw the arrow to that stream"
+	case len(closed) > 0:
+		each := make([]string, len(closed))
+		for i, id := range closed {
+			each[i] = c.name(id) + ", which takes records only from " + c.name(c.readsOnly(id))
+		}
+		instead := ". Draw the arrow to that stream"
+		if len(closed) > 1 {
+			instead = ". Draw each of these arrows to the stream instead"
+		}
+		return "the drawing has it send to " + strings.Join(each, ", and to ") + instead
 	}
 	return "AWS IoT Core is there in every account, so there is nothing to make for it but rules that pass its messages on. Preflight can write one to Kinesis, SQS, SNS or Firehose, and the drawing has no arrow to one of those that is in the code"
 }

@@ -1,6 +1,7 @@
 package generate
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2/hclwrite"
@@ -39,8 +40,13 @@ func (c *structCtx) joinedByFirewall(n core.CanvasNode) []string {
 // attachesFirewall reports whether an arrow says that a web ACL protects what is at its other end.
 func (c *structCtx) attachesFirewall(e core.CanvasEdge) bool {
 	from, to := c.nodes[e.From].ServiceID == firewallService, c.nodes[e.To].ServiceID == firewallService
-	return from != to && core.AttachesFirewall(e.Type, e.Purpose, from)
+	return from != to && core.AttachesFirewall(e.Type, e.Purpose, from) && !(from && hasService(c.nodes[e.To], firewallLogs))
 }
+
+// firewallLogs are the services that take the logs of a web ACL, and an arrow from one to these is for nothing else. "You can send
+// protection pack (web ACL) logs to an Amazon CloudWatch Logs log group, an Amazon Simple Storage Service (Amazon S3) bucket, or an
+// Amazon Data Firehose delivery stream." (AWS WAF Developer Guide, logging.html, checked in providers/aws/services/waf.yaml)
+var firewallLogs = []string{"aws_service:cloudwatch", bucketService, deliveryService}
 
 // webFirewall writes a web ACL and puts it in front of the parts that are drawn with it.
 func webFirewall(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
@@ -91,7 +97,7 @@ func webFirewall(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Bod
 	see.SetAttributeValue("sampled_requests_enabled", cty.True)
 
 	for _, front := range fronts {
-		if kind := strings.TrimSpace(c.nodes[front].Sizing["load_balancer_type"]); kind != "" && kind != "application" {
+		if kind := c.balancerType(c.nodes[front]); c.nodes[front].ServiceID == loadBalancerService && kind != "application" {
 			// "You can protect the following resource types: [...] Application Load Balancer" (AWS WAF Developer Guide,
 			// waf-chapter.html, fetched 2026-12-26)
 			c.stillNeeds(n, "an Application Load Balancer to protect. "+c.name(front)+" is one of the type "+kind+", and AWS WAF does not work with those")
@@ -126,9 +132,14 @@ func passes(n core.CanvasNode) string {
 
 // firewallRules: "The action to perform if none of the Rules contained in the WebACL match." (AWS WAF API Reference, CreateWebACL,
 // DefaultAction, fetched 2026-12-26) What the rules are is not in a drawing.
-func firewallRules(_ *structCtx, n core.CanvasNode) string {
+func firewallRules(c *structCtx, n core.CanvasNode) string {
+	needs := []string{"rules. The drawing does not say what it should stop, so it lets every request through"}
 	if passes(n) == "block" {
-		return "rules. The drawing does not say what it should let through, so it stops every request"
+		needs[0] = "rules. The drawing does not say what it should let through, so it stops every request"
 	}
-	return "rules. The drawing does not say what it should stop, so it lets every request through"
+	logs := slices.DeleteFunc(c.sendsTo(n), func(id string) bool { return !hasService(c.nodes[id], firewallLogs) })
+	if len(logs) > 0 {
+		needs = append(needs, "its logging turned on, to "+c.names(logs)+". The code does not do that")
+	}
+	return sentences(needs)
 }

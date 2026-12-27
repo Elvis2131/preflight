@@ -1,6 +1,7 @@
 package core
 
 import (
+	"maps"
 	"slices"
 	"strings"
 )
@@ -182,6 +183,11 @@ func (d CanvasDocument) Trimmed() CanvasDocument {
 	for i := range d.Nodes {
 		n := &d.Nodes[i]
 		n.CIDRBlock, n.Routes, n.NACLRules, n.SecurityGroupRules = strings.TrimSpace(n.CIDRBlock), slices.Clone(n.Routes), slices.Clone(n.NACLRules), slices.Clone(n.SecurityGroupRules)
+		if n.Sizing = maps.Clone(n.Sizing); n.Sizing != nil {
+			for k, v := range n.Sizing {
+				n.Sizing[k] = strings.TrimSpace(v)
+			}
+		}
 		for k := range n.Routes {
 			n.Routes[k].DestinationCIDR = strings.TrimSpace(n.Routes[k].DestinationCIDR)
 		}

@@ -102,12 +102,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 	if err != nil {
 		return Result{}, err
 	}
-	var changed []OutOfVocabularyResource
-	for _, r := range annotations.compare(byKey) {
-		if _, mapped := registry.Lookup(r.Type); !mapped { // one with a mapping is read for what it says now
-			changed = append(changed, OutOfVocabularyResource{ResourceType: r.Type, ResourceName: r.Name, SourceFile: r.SourceFile, SourceLine: r.SourceLine})
-		}
-	}
+	led := annotations.compare(byKey, registry)
 
 	modules := moduleCallsIn(files)
 	var moduleNames []string
@@ -194,7 +189,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 				nodeMappings = append(nodeMappings, providers.ResourceMapping{})
 				continue
 			}
-			if annotations.writtenBeside(r.Key(), byKey) {
+			if annotations.writtenBeside(r.Key(), byKey) && !readForAnother[r.Type] {
 				edgeOnly = append(edgeOnly, EdgeOnlyResource{ResourceType: r.Type, ResourceName: r.Name, Produced: true})
 				continue
 			}
@@ -218,6 +213,17 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		}
 		nodes = append(nodes, buildNode(r, mapping))
 		nodeMappings = append(nodeMappings, mapping)
+	}
+
+	var changed []OutOfVocabularyResource
+	for _, r := range led {
+		mapping, mapped := registry.Lookup(r.Type)
+		read := slices.ContainsFunc(edgeOnly, func(e EdgeOnlyResource) bool {
+			return e.Produced && e.ResourceType == r.Type && e.ResourceName == r.Name
+		})
+		if !mapped || len(mapping.StatesConnections) == 0 && !read {
+			changed = append(changed, OutOfVocabularyResource{ResourceType: r.Type, ResourceName: r.Name, SourceFile: r.SourceFile, SourceLine: r.SourceLine})
+		}
 	}
 
 	if insufficient := CheckMVG(nodes); insufficient != nil {

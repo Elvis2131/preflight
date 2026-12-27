@@ -227,6 +227,14 @@ func GateLocalDesign(doc core.CanvasDocument) ([]CheckProblem, generate.Bundle, 
 		return out, generate.Bundle{}, nil
 	}
 	if len(bundle.Addresses) == 0 {
+		for _, u := range bundle.Unsupported { // what the person can change in the drawing, when there is something
+			if u.Reason != generate.NotWritten && !awsprovider.NotInLocalAWS(u.ServiceID) {
+				out = append(out, CheckProblem{NodeID: u.NodeID, Text: capital(u.Reason)})
+			}
+		}
+		if len(out) > 0 {
+			return out, generate.Bundle{}, nil
+		}
 		return []CheckProblem{{Text: "Preflight cannot build any of these services locally yet. Add one that it can, for example an SQS queue or a DynamoDB table"}}, generate.Bundle{}, nil
 	}
 	return nil, bundle, nil

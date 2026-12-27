@@ -8,6 +8,7 @@ import (
 
 	"preflight/core"
 	"preflight/ingest"
+	"preflight/providers/catalogue"
 )
 
 // A person changes the code after the export. What the drawing said counts only as long as the code still says it.
@@ -160,5 +161,112 @@ func TestChangedCode_AClusterWithoutItsMachinesRunsNowhere(t *testing.T) {
 		if got := nodeOf(t, reingested(t, doc(encryption), awsRegistry(t), edit), "apps").RawAttributes["secrets_envelope_encryption"]; got != nil {
 			t.Errorf("the code no longer says %s, and it is still read: %v", encryption, got)
 		}
+	}
+}
+
+// A resource can get another name, and it can reach a part through one that stands for it. The arrow is still there.
+func TestChangedCode_AnArrowStaysWithTheResourceThatStillSaysIt(t *testing.T) {
+	const trigger, association = "aws_lambda_event_source_mapping", "aws_wafv2_web_acl_association"
+	also := func(edit func(string) string, more string) func(string) string {
+		return func(main string) string { return edit(main) + more }
+	}
+	renamed := func(typ, name string) func(string) string {
+		return swap(t, regexp.MustCompile(`resource "`+typ+`" "`+name+`"`), `resource "`+typ+`" "mine"`)
+	}
+	doc := inTwoZones(drawing([]core.CanvasNode{
+		of("gateway", "aws_service:iot-core", core.NodeTypeExternalDependency, nil), stream("clicks", nil), queuePart("late", "Late"), queuePart("failed", "Failed"),
+		part("fn", "aws_lambda_function", "Fn"), part("front", "aws_lb", "Front"), part("back", "aws_lb", "Back"), of("wall", "aws_wafv2_web_acl", core.NodeTypeNetworkBoundary, nil),
+		of("staff", "aws_cognito_user_pool", core.NodeTypeIdentity, nil), dnsPart(), tablePart("store", "Store"),
+	},
+		line("starts", core.EdgeTypeReadsWrites, "clicks", "fn"), line("stores", core.EdgeTypeReadsWrites, "fn", "store"), line("waf", core.EdgeTypeDependsOn, "front", "wall"),
+		line("to-late", core.EdgeTypeReadsWrites, "gateway", "late"), line("to-failed", core.EdgeTypeReadsWrites, "gateway", "failed")), "front", "back")
+	const errorAction = `  error_action {
+    sqs {
+      queue_url = aws_sqs_queue.failed.url
+      role_arn = var.aws_iot_topic_rule_gateway_role_arn
+      use_base64 = false
+    }
+  }
+`
+	for name, tc := range map[string]struct {
+		edit   func(string) string
+		gone   string
+		unread string
+	}{
+		"a trigger with another name":      {renamed(trigger, "clicks_fn"), "", ""},
+		"an association with another name": {renamed(association, "front_wall"), "", ""},
+		"an alias": {also(swap(t, regexp.MustCompile(`function_name( +)= aws_lambda_function\.fn\.arn`), "function_name = aws_lambda_alias.live.arn"),
+			"\nresource \"aws_lambda_alias\" \"live\" {\n  name = \"live\"\n  function_name = aws_lambda_function.fn.function_name\n  function_version = \"1\"\n}\n"), "", ""},
+		"a consumer of the stream": {also(swap(t, regexp.MustCompile(`event_source_arn( +)= aws_kinesis_stream\.clicks\.arn`), "event_source_arn = aws_kinesis_stream_consumer.fast.arn"),
+			"\nresource \"aws_kinesis_stream_consumer\" \"fast\" {\n  name = \"fast\"\n  stream_arn = aws_kinesis_stream.clicks.arn\n}\n"), "", ""},
+		// What the export advises for a queue that gets only the messages that could not be delivered.
+		"an error action": {func(main string) string {
+			main = withoutResource(t, "aws_iot_topic_rule.gateway")(main)
+			return swap(t, regexp.MustCompile(`resource "aws_iot_topic_rule" "gateway_late" \{\n`), "resource \"aws_iot_topic_rule\" \"gateway\" {\n"+errorAction)(main)
+		}, "", ""},
+		"an association with a part whose code is not read": {swap(t, regexp.MustCompile(`resource_arn( +)= aws_lb\.front\.arn`), "resource_arn = aws_cognito_user_pool.staff.arn"), "waf", association + ".front_wall"},
+		"an association with another balancer":              {swap(t, regexp.MustCompile(`resource_arn( +)= aws_lb\.front\.arn`), "resource_arn = aws_lb.back.arn"), "waf", ""},
+		"an association nobody can read":                    {swap(t, regexp.MustCompile(`resource_arn( +)= aws_lb\.front\.arn`), "resource_arn = local.front"), "waf", association + ".front_wall"},
+	} {
+		got := reingested(t, doc, awsRegistry(t), tc.edit)
+		for _, id := range []string{"starts", "stores", "waf", "to-late", "to-failed"} {
+			if has := slices.Contains(arrows(got), id); has == (id == tc.gone) {
+				t.Errorf("%s: %s is there = %v", name, id, has)
+			}
+		}
+		if unread(got) != tc.unread {
+			t.Errorf("%s: said to be unread are %q, want %q", name, unread(got), tc.unread)
+		}
+	}
+}
+
+// "You can protect the following resource types: [...] Application Load Balancer" (AWS WAF Developer Guide, waf-chapter.html)
+func TestChangedCode_AFirewallDoesNotCountForALoadBalancerThatCannotHaveOne(t *testing.T) {
+	registry := awsRegistry(t)
+	services, err := catalogue.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	front := part("front", "aws_lb", "Front")
+	front.Capability["internal"] = "false"
+	doc := inTwoZones(drawing([]core.CanvasNode{front, of("wall", "aws_wafv2_web_acl", core.NodeTypeNetworkBoundary, nil), part("fn", "aws_lambda_function", "Fn"), tablePart("store", "Store")},
+		line("waf", core.EdgeTypeDependsOn, "front", "wall"), line("to-fn", core.EdgeTypeRoutesTo, "front", "fn"), line("stores", core.EdgeTypeReadsWrites, "fn", "store")), "front")
+	control := func(kind string) core.ComplianceControlResult {
+		for i := range doc.Nodes {
+			if doc.Nodes[i].ID == "front" {
+				doc.Nodes[i].Sizing = map[string]string{"load_balancer_type": kind}
+			}
+		}
+		res, err := ingest.IngestCanvas(doc, registry, 1)
+		if err != nil || res.IR == nil {
+			t.Fatalf("IngestCanvas = %+v, %v", res.Insufficient, err)
+		}
+		for _, c := range core.BuildPCIDSS4Catalog(res.IR, services, core.Workload{}) {
+			if c.RequirementID == "6.4.2" && c.NodeID == "front" {
+				return c
+			}
+		}
+		t.Fatal("no answer about the load balancer")
+		return core.ComplianceControlResult{}
+	}
+	if got := control("application"); got.Result.Status == core.ComplianceNotAssessable {
+		t.Errorf("an Application Load Balancer: %+v", got.Result)
+	}
+	if got := control("network"); got.Result.Status != core.ComplianceNotAssessable {
+		t.Errorf("a Network Load Balancer: %+v", got.Result)
+	}
+}
+
+// The machines of a cluster are read for the cluster, and they are what costs money.
+func TestChangedCode_TheMachinesOfAClusterAreNamedForTheCosts(t *testing.T) {
+	apps := of("apps", "aws_eks_cluster", core.NodeTypeContainerWorkload, nil)
+	apps.Sizing = map[string]string{"instance_type": "m7g.large", "count": "2"}
+	doc := inTwoZones(drawing([]core.CanvasNode{apps, dnsPart(), tablePart("store", "Store")}, line("t", core.EdgeTypeReadsWrites, "apps", "store")), "apps")
+	var named []string
+	for _, r := range reingested(t, doc, awsRegistry(t), nil).NotPriced() {
+		named = append(named, r.Kind+"."+r.Name)
+	}
+	if !slices.Contains(named, "aws_eks_node_group.apps") {
+		t.Errorf("not priced are %v, without the machines", named)
 	}
 }

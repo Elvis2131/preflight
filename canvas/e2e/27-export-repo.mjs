@@ -76,12 +76,13 @@ const withCreds = await push("another", "https://user:ghp_secrettoken123456@gith
 check("an address carrying credentials is refused before git runs", !withCreds.ok && /remove the username and password/i.test(await withCreds.text()));
 
 // A design with parts the generator cannot emit: they are named once, before anything is checked, and the rest can be exported.
+// In this one they are the devices in the vehicles and the maps.
 await dialog.getByTestId("export-close").click();
-await loadTemplate(page, "three-tier-vpc");
+await loadTemplate(page, "fleet-tracking");
 await tool(page, "open-export");
 await page.getByTestId("export-omitted").waitFor();
 const missing = await page.getByTestId("export-omitted").innerText();
-check("parts that cannot be written are listed, and are not listed as held", missing.includes("Not in the repository") && missing.includes("You can export the rest without"), missing);
+check("parts that cannot be written are listed, and are not listed as held", missing.includes("Not in the repository") && missing.includes("You can export the rest without") && missing.includes("Vehicles (Greengrass)"), missing);
 check("the rest can be exported", await page.getByTestId("export-start").isEnabled() && (await page.getByTestId("export-steps").count()) === 0);
 await close();
 done("27-export-repo");

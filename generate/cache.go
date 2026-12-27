@@ -37,7 +37,7 @@ func serverlessCache(c *structCtx, n core.CanvasNode) string {
 	case len(groups) > 1:
 		return "the drawing puts it in the subnet groups " + c.names(groups) + ", and it can stand in only one"
 	case place != "" && !slices.ContainsFunc(append(groups, subnets...), c.canWrite):
-		return "it stands in " + place + ", which is not in the code"
+		return "the code does not have what it stands in: " + place
 	}
 	return ""
 }

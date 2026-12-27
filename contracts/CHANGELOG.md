@@ -24,10 +24,15 @@ entry in `omitted` with `incomplete`, for what the drawing does not say.
 
 **Reading such code back.** An arrow of the drawing counts as long as the resource that stands for it does: the association of a web
 firewall, a rule of IoT Core, a delivery of Firehose, the trigger of a function. Before, deleting a trigger from an export left its
-arrow in the answer. A resource that leads elsewhere now is listed with the ones that are not checked.
+arrow in the answer. The arrow stays when that resource only gets another name, or reaches the part through a Lambda alias or a
+consumer of a stream. A rule of IoT Core or a delivery that leads elsewhere now is listed with the ones that are not checked. An
+association or a trigger is read for what it says now, and listed when that cannot be read.
 
 **One result changes for a drawing.** PCI DSS 6.4.2 sees a web firewall that is joined to the load balancer by a request arrow, in
-either direction. It saw only `depends_on` from the load balancer, although the canvas proposes the other one.
+either direction. It saw only `depends_on` from the load balancer, although the canvas proposes the other one. A firewall drawn
+with a load balancer that cannot have one, such as a Network Load Balancer, does not count.
+
+**A size with spaces around it** (`CanvasNode.sizing`) is read without them, as the ranges and rules of a drawing are.
 
 **Migration**: none for a document. Applying a new export over an earlier one that is in use **replaces** the resources whose name
 changes, databases and buckets among them. ADR-008 says how to keep the old names.

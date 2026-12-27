@@ -41,15 +41,37 @@ func dataStream(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body) {
 // deliversTo is where a delivery takes its records. A function is not one of those: "Amazon Data Firehose can invoke your Lambda
 // function to transform incoming source data and deliver the transformed data to destinations." (Amazon Data Firehose Developer
 // Guide, data-transformation.html, fetched 2026-12-27)
-func (c *structCtx) deliversTo(n core.CanvasNode) (destinations, functions []string) {
+func (c *structCtx) deliversTo(n core.CanvasNode) (destinations, functions, besides []string) {
+	var logs []string // for logs or exports only: a destination when the drawing has no other
 	for _, id := range c.sendsTo(n) {
-		if c.nodes[id].ServiceID == functionService {
+		switch {
+		case c.nodes[id].ServiceID == functionService:
 			functions = append(functions, id)
-		} else {
+		case hasService(c.nodes[id], noDestination):
+			besides = append(besides, id)
+		case c.onlyFor(n.ID, id, core.PurposeLogOrExport):
+			logs = append(logs, id)
+		default:
 			destinations = append(destinations, id)
 		}
 	}
-	return destinations, functions
+	if len(destinations) == 0 {
+		return logs, functions, besides
+	}
+	return destinations, functions, append(besides, logs...)
+}
+
+// noDestination are services that a delivery works with and never delivers to (providers/aws/services/firehose.yaml).
+var noDestination = []string{"aws_service:cloudwatch", "aws_service:cloudtrail", "aws_kms_key", "aws_secretsmanager_secret", "aws_glue_job"}
+
+// onlyFor reports whether every arrow that carries data from one part to another has this purpose.
+func (c *structCtx) onlyFor(from, to string, p core.ConnectionPurpose) bool {
+	for _, e := range c.edges {
+		if e.From == from && e.To == to && carriesData(e.Type) && e.Purpose != p {
+			return false
+		}
+	}
+	return true
 }
 
 // writersOf lists what has an arrow to a delivery that carries data: the streams it is drawn to read, and the rest.
@@ -85,7 +107,7 @@ func (c *structCtx) readsOnly(id string) string {
 // Reference, CreateDeliveryStream, fetched 2026-12-26) Each kind of destination has settings of its own, and only a bucket needs
 // nothing that a drawing leaves out.
 func deliversElsewhere(c *structCtx, n core.CanvasNode) string {
-	to, _ := c.deliversTo(n)
+	to, _, _ := c.deliversTo(n)
 	switch {
 	case len(to) == 0:
 		return "nothing in the drawing says where it delivers to, and AWS makes none without that"
@@ -116,7 +138,7 @@ func delivery(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body) {
 			c.stillNeeds(n, "one place its records come from. It reads "+c.name(source)+", and then AWS lets nobody send to it. The drawing also has "+c.names(others)+" do that. Have them write to "+c.name(source)+" instead")
 		}
 	}
-	to, functions := c.deliversTo(n)
+	to, functions, besides := c.deliversTo(n)
 	bucket := res.AppendNewBlock("extended_s3_configuration", nil).Body()
 	bucket.SetAttributeTraversal("bucket_arn", attrRef(c.addrs[to[0]], "arn"))
 	bucket.SetAttributeTraversal("role_arn", role)
@@ -125,6 +147,9 @@ func delivery(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body) {
 	})
 	if len(functions) > 0 {
 		c.stillNeeds(n, "the step that hands its records to "+c.names(functions)+" before it delivers them")
+	}
+	if len(besides) > 0 {
+		c.stillNeeds(n, "what the drawing has it use "+c.names(besides)+" for. That is a setting, and not the place it delivers to")
 	}
 }
 

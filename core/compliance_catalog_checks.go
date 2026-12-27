@@ -197,7 +197,7 @@ func AttachesFirewall(t EdgeType, purpose ConnectionPurpose, fromFirewall bool) 
 // also be configured, current and logged: process evidence). The absence of one is NOT a failure:
 // a firewall in front of the load balancer (a content-delivery or API layer) is outside the model,
 // so the result is not_assessable and says so.
-func checkPublicFacingBehindWAF(ir *IR, c ctl, prov Provenance) []ComplianceControlResult {
+func checkPublicFacingBehindWAF(ir *IR, cat ServiceCatalogue, c ctl, prov Provenance) []ComplianceControlResult {
 	byID := map[string]Node{}
 	for _, n := range ir.Nodes {
 		byID[n.ID] = n
@@ -215,7 +215,7 @@ func checkPublicFacingBehindWAF(ir *IR, c ctl, prov Provenance) []ComplianceCont
 		if internal, _, _ := declaredBool(n, "internal"); internal {
 			continue // not internet-facing: not a public-facing application
 		}
-		attached := ""
+		attached, cannot := "", ""
 		for _, e := range ir.Edges {
 			other, fromFirewall := e.To, false
 			if e.To == n.ID {
@@ -224,12 +224,21 @@ func checkPublicFacingBehindWAF(ir *IR, c ctl, prov Provenance) []ComplianceCont
 				continue
 			}
 			if t, ok := byID[other]; ok && t.RawAttributes["network_role"] == "web_acl" && AttachesFirewall(e.Type, e.Purpose, fromFirewall) {
+				answer := CheckConnection(cat, ConnectionQuestion{Source: connectionEndOf(n), Target: connectionEndOf(t), Edge: EdgeTypeRoutesTo, Purpose: string(PurposeRequest)})
+				if answer.Verdict == ConnectionNotSupported || answer.Verdict == ConnectionNoDocumentedPath {
+					cannot = "a web application firewall is drawn with it (" + t.ID + ") that it cannot have: " + answer.Reason
+					continue
+				}
 				attached = t.ID
 				break
 			}
 		}
 		if attached != "" {
 			out = append(out, c.result(n.ID, c.supported(), c.supportedRationale("this internet-facing load balancer has a web application firewall attached ("+attached+")"), prov))
+			continue
+		}
+		if cannot != "" {
+			out = append(out, c.result(n.ID, ComplianceNotAssessable, cannot, prov))
 			continue
 		}
 		out = append(out, c.result(n.ID, ComplianceNotAssessable,

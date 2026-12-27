@@ -191,6 +191,7 @@ var emitters = map[string]emitter{
 		blockInputs: map[string][]requiredInput{"stream_mode_details": {{Arg: "stream_mode", Type: "string"}}},
 		writes:      []string{bucketEncryption},
 		structure:   dataStream,
+		lacks:       (*structCtx).passedOn,
 	},
 	deliveryService:                      {node: core.NodeTypeQueueStream, inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: delivery, leaveOut: deliversElsewhere},
 	"aws_kinesisanalyticsv2_application": {node: core.NodeTypeCompute, inputs: []requiredInput{{Arg: "name", Type: "string"}, {Arg: "runtime_environment", Type: "string"}}, structure: flink, lacks: flinkNeeds},
@@ -517,7 +518,8 @@ type nodePlan struct {
 	contradicts, notTaken []string
 }
 
-const notWritten = "Preflight cannot write Terraform for this service yet"
+// NotWritten is the reason for a service that no emitter knows. Every other reason is about how the design is drawn.
+const NotWritten = "Preflight cannot write Terraform for this service yet"
 
 // planNode decides whether n can be generated and, if so, which real arguments and
 // design annotations carry its capability values. A non-empty reason means it cannot.
@@ -532,16 +534,16 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 	case written && em.node != "":
 		mapping = providers.ResourceMapping{NodeType: em.node}
 	default:
-		return nodePlan{}, notWritten
+		return nodePlan{}, NotWritten
 	}
 	if mapping.IsEdgeMapping() || mapping.IngestOnly {
-		return nodePlan{}, notWritten
+		return nodePlan{}, NotWritten
 	}
 	if mapping.NodeType != n.Type {
 		return nodePlan{}, "it is drawn as another kind of part (" + words(string(n.Type)) + ") than the AWS service chosen for it (" + words(string(mapping.NodeType)) + ")"
 	}
 	if !written {
-		return nodePlan{}, notWritten
+		return nodePlan{}, NotWritten
 	}
 	if f := unemittedFeatures(n, em, mapping); len(f) > 0 {
 		return nodePlan{}, "Preflight cannot write its " + strings.Join(f, ", ") + " yet"
@@ -843,6 +845,8 @@ var endpointKeys = map[string]string{
 	"aws_secretsmanager_":     "secretsmanager",
 	"aws_security_group":      "ec2",
 	"aws_sns_":                "sns",
+	"aws_kms_":                "kms",
+	"aws_glue_":               "glue",
 	"aws_sqs_":                "sqs",
 	"aws_subnet":              "ec2",
 	"aws_vpc":                 "ec2",

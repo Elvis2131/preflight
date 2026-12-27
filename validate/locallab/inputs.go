@@ -125,7 +125,7 @@ var localInputs = []localInput{
 	{"aws_elasticache_replication_group", "num_cache_clusters", num(2), false},
 	{"aws_eks_cluster", "name", named("preflight-"), false},
 	{"aws_eks_cluster", "role_arn", str(localRoleARN), false},
-	{"aws_eks_cluster", "node_role_arn", str(localRoleARN), false},
+	{"aws_eks_cluster", "machines_role", str(localRoleARN), false},
 	{"aws_eks_cluster", "ami_type", str("AL2023_x86_64_STANDARD"), false},
 	{"aws_eks_cluster", "secrets_key_arn", str(localKeyARN), false},
 	{"aws_wafv2_web_acl", "scope", str("REGIONAL"), false},

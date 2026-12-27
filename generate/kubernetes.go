@@ -23,7 +23,7 @@ func clusterOutside(c *structCtx, n core.CanvasNode) string {
 	case len(subnets) == 0:
 		return "it stands in no subnet, and AWS asks for two when it makes a cluster"
 	case !slices.ContainsFunc(subnets, c.canWrite):
-		return "it stands in " + c.names(subnets) + ", which is not in the code"
+		return "the code does not have the subnets it stands in: " + c.names(subnets)
 	}
 	return ""
 }
@@ -75,10 +75,12 @@ func kubernetesCluster(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.
 		c.readsBack[n.ID] = []string{"instance_type", "count"}
 		g := c.companionAt(addr)
 		g.SetAttributeTraversal("cluster_name", attrRef(owner, "name"))
-		for _, arg := range []string{"node_role_arn", "ami_type"} { // AWS does not say which image it takes when none is named
-			v := varName(owner, arg)
-			g.SetAttributeTraversal(arg, varRef(v))
-			c.declare(v, "string", owner+": "+arg+notStated)
+		// AWS does not say which image it takes when none is named. The role is not called node_role_arn: a cluster "app_node" beside
+		// a cluster "app" has a variable of that name already.
+		for _, in := range []struct{ arg, asked string }{{"node_role_arn", "machines_role"}, {"ami_type", "ami_type"}} {
+			v := varName(owner, in.asked)
+			g.SetAttributeTraversal(in.arg, varRef(v))
+			c.declare(v, "string", owner+": "+in.asked+notStated)
 		}
 		c.refList(g, owner, "subnet_ids", subnets, false)
 		g.SetAttributeValue("instance_types", stringList([]string{machine}))

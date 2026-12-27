@@ -55,10 +55,32 @@ func tableEvents(c *structCtx, n core.CanvasNode) string {
 			told = append(told, c.name(e.To))
 		}
 	}
-	if len(told) == 0 {
+	var parts []string
+	if len(told) > 0 {
+		parts = append(parts, "a stream, and a trigger that hands its changes to "+listOf(told, "and")+". The drawing does not say what the stream holds: the changed item, the item as it was, or both")
+	}
+	if on := c.passedOn(n); on != "" {
+		parts = append(parts, on)
+	}
+	return sentences(parts)
+}
+
+// passedOn names the parts that a table or a stream is drawn to send its records to and that never ask for them. For each of these
+// somebody has to turn that on in AWS (providers/aws/services/dynamodb.yaml and kinesis_data_streams.yaml). A delivery that reads a
+// stream asks for the records itself.
+func (c *structCtx) passedOn(n core.CanvasNode) string {
+	var to []string
+	for _, id := range c.sendsTo(n) {
+		switch t := c.nodes[id]; {
+		case c.addrs[id] == "" || t.ServiceID == deliveryService && n.ServiceID == streamService:
+		case t.Type == core.NodeTypeQueueStream, t.ServiceID == bucketService:
+			to = append(to, id)
+		}
+	}
+	if len(to) == 0 {
 		return ""
 	}
-	return "a stream, and a trigger that hands its changes to " + listOf(told, "and") + ". The drawing does not say what the stream holds: the changed item, the item as it was, or both"
+	return "what passes its records on to " + c.names(to) + ". AWS does that only after it is set up, and the code does not do that"
 }
 
 // failedMessages says which queues a queue is drawn to pass its failing messages to. "Use a redrive policy to specify the

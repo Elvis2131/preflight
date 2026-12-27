@@ -189,15 +189,21 @@ type passing struct {
 // notTraffic are the purposes of an arrow from a load balancer that is not about what its clients send.
 var notTraffic = []core.ConnectionPurpose{core.PurposeLogOrExport, core.PurposeReplication, core.PurposeAdministration}
 
-func (c *structCtx) passesOn(n core.CanvasNode) passing {
-	var p passing
-	lb, m := c.lb(n), c.registry[n.ServiceID]
-	kind := strings.TrimSpace(n.Sizing[lb.TypeSetting])
-	for _, s := range m.ServiceSettings {
-		if s.Key == lb.TypeSetting {
+// balancerType is the type of a load balancer: what its size says, else its setting, else the one AWS makes.
+func (c *structCtx) balancerType(n core.CanvasNode) string {
+	setting := c.lb(n).TypeSetting
+	kind := strings.TrimSpace(n.Sizing[setting])
+	for _, s := range c.registry[n.ServiceID].ServiceSettings {
+		if s.Key == setting {
 			kind = cmp.Or(kind, strings.TrimSpace(n.ServiceSettings[s.Key]), s.Default)
 		}
 	}
+	return kind
+}
+
+func (c *structCtx) passesOn(n core.CanvasNode) passing {
+	var p passing
+	lb, kind := c.lb(n), c.balancerType(n)
 	const parts = "its listener, its target group and the targets attached to it"
 	typ, ok := lb.Types[kind]
 	if !ok {
