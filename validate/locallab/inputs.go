@@ -436,12 +436,14 @@ const teardownOverrideFileName = "zz_preflight_locallab_teardown_override.tf"
 // `tofu destroy` can finish, by resource type. A database keeps AWS's default
 // skip_final_snapshot = false (destroy fails without a snapshot name) and may state
 // deletion_protection; a load balancer and a DynamoDB table may state their own
-// deletion protection. Floci is thrown away, so the local run turns them off.
+// deletion protection; a bucket goes only when it is empty, and test traffic fills it.
+// Floci is thrown away, so the local run turns them off.
 var teardownSettings = map[string][][2]string{
 	"aws_db_instance":    {{"skip_final_snapshot", "true"}, {"deletion_protection", "false"}},
 	"aws_rds_cluster":    {{"skip_final_snapshot", "true"}, {"deletion_protection", "false"}},
 	"aws_lb":             {{"enable_deletion_protection", "false"}},
 	"aws_dynamodb_table": {{"deletion_protection_enabled", "false"}},
+	"aws_s3_bucket":      {{"force_destroy", "true"}},
 }
 
 // teardownOverrides returns an OpenTofu override file that makes the local copy of the

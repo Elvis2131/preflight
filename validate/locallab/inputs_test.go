@@ -239,6 +239,14 @@ func TestLab_StandInsAppliedBeforeBundleAndDestroyedAfter(t *testing.T) {
 	}
 }
 
+// Test traffic fills a bucket, and AWS removes only an empty one.
+func TestTeardownOverrides_ABucketGoesWithWhatIsInIt(t *testing.T) {
+	ov, entries := teardownOverrides(map[string]string{"n-lake": "aws_s3_bucket.lake"})
+	if !strings.Contains(string(ov), "resource \"aws_s3_bucket\" \"lake\" {\n  force_destroy = true\n}") || len(entries) != 1 || entries[0].Provenance != "assumed" {
+		t.Errorf("override = %s, entries = %+v", ov, entries)
+	}
+}
+
 func TestTeardownOverrides_OnlyDatabasesAndOnlyLocally(t *testing.T) {
 	ov, entries := teardownOverrides(map[string]string{"n-db": "aws_db_instance.prod", "n-q": "aws_sqs_queue.jobs"})
 	if !strings.Contains(string(ov), `resource "aws_db_instance" "prod"`) || !strings.Contains(string(ov), "skip_final_snapshot = true") || strings.Contains(string(ov), "aws_sqs_queue") {
