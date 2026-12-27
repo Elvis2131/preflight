@@ -24,6 +24,7 @@ import (
 	awsprovider "preflight/providers/aws"
 	"preflight/validate/appbuild"
 	"preflight/validate/apprun"
+	"preflight/validate/journeyrun"
 	"preflight/validate/locallab"
 	"preflight/validate/traffic"
 )
@@ -168,6 +169,8 @@ type LiveEnv struct {
 	AWSPort map[string]int
 	// Traffic is what is seen of this environment. It is never nil.
 	Traffic *traffic.Watch
+	// tests is what the tests of this environment know of the ones before them.
+	tests *journeyrun.Past
 }
 
 // live tells what runs, to the watch and to who asked for it. l has what only the apps have.
@@ -181,7 +184,7 @@ func (a *AppsStage) live(env locallab.StageEnv, l LiveEnv, r traffic.Running) {
 		return
 	}
 	l.RunID, l.Doc, l.Bundle, l.Outputs, l.Endpoint = env.Lab.RunID, a.Doc, a.Bundle, generate.OutputValues(env.Result.Outputs), env.Result.Endpoint
-	l.Region = lambdaOf(env).region
+	l.Region, l.tests = lambdaOf(env).region, &journeyrun.Past{}
 	a.OnLive(&l)
 }
 

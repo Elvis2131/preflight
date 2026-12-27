@@ -14,6 +14,8 @@
 //     a sign that a function ran, or a queue, table or stream that holds more than before. A part
 //     that got the test and passed nothing on in time has failed. Where nothing can show a hop, it
 //     is "can't test locally", and the test goes on behind it.
+//   - A connection that the code of the design does not have (a subscription, a notification, a rule)
+//     is "can't test locally" too, and nothing behind it is missed.
 //   - A hop that only exists as configuration (a service the local lab does not run, per the
 //     coverage registry, PC-178) is "can't test locally", with that reason. It is never passed or failed.
 //   - After the first hop that failed, the rest was not reached. They count as failed and say so.
@@ -104,6 +106,8 @@ type Answer struct {
 	Refusal string
 	// Busy is true when a refusal is about the service and not about the message, as when it throttles.
 	Busy bool
+	// Left is when the request left, for a prober that needs time of its own before that. The zero time says that nobody knows.
+	Left time.Time
 }
 
 // Counter reads how many things a queue or table holds, or how many records a stream got since it was first asked.
@@ -124,6 +128,11 @@ type Input struct {
 	Apps map[string]string
 	// Functions maps the node of linked code that runs as a function to the nodes that start it.
 	Functions map[string][]string
+	// Wired maps a node that passes messages on by itself (a topic, a bus, IoT Core) to the nodes that it really passes them on to here.
+	Wired map[string][]string
+	// Arrows maps each node of the drawing to those that an arrow leads to from it. Nil says that nobody knows them, and then each step of
+	// the path counts as drawn.
+	Arrows map[string][]string
 	// Labels maps node IDs to the names shown to the user.
 	Labels map[string]string
 	// Types maps node IDs to their resource type (aws_sqs_queue, ...), where the node has one.
@@ -136,6 +145,8 @@ type Input struct {
 	Counter  Counter
 	// Evidence is what the running environment knows of its own traffic. Without it, only counts say what happened.
 	Evidence traffic.Evidence
+	// Past is shared by all tests of one environment.
+	Past *Past
 	// Settle is how long to wait for what an app in a container does, SettleLong for a function or for a program that polls, whose first
 	// start can take long, and Limit for the whole test. Poll is how often to look.
 	Settle, SettleLong, Limit, Poll time.Duration

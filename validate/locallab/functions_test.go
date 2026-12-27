@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -74,6 +75,37 @@ func TestTriggers_NameWhatStartsEachFunction(t *testing.T) {
 	}
 	if got := triggersOff(b.Files, map[string]string{"mine": "x", "other": "y"}); got != "" {
 		t.Errorf("there is no stand-in, and the person is told %q", got)
+	}
+}
+
+// Of all arrows out of parts that pass messages on, only those count that the code really has something for.
+func TestPassesOn_NamesOnlyWhatTheCodeConnects(t *testing.T) {
+	reg, err := awsprovider.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc core.CanvasDocument
+	for id, c := range map[string]struct {
+		typ     core.NodeType
+		service string
+	}{
+		"iot": {core.NodeTypeExternalDependency, "aws_service:iot-core"}, "bus": {core.NodeTypeQueueStream, "aws_cloudwatch_event_bus"}, "topic": {core.NodeTypeQueueStream, "aws_sns_topic"},
+		"bucket": {core.NodeTypeObjectStore, "aws_s3_bucket"}, "stream": {core.NodeTypeQueueStream, "aws_kinesis_stream"}, "jobs": {core.NodeTypeQueueStream, "aws_sqs_queue"},
+		"alerts": {core.NodeTypeQueueStream, "aws_sqs_queue"}, "fn": {core.NodeTypeCompute, "aws_lambda_function"},
+	} {
+		doc.Nodes = append(doc.Nodes, core.CanvasNode{ID: id, Type: c.typ, ServiceID: c.service, Label: "The " + id, Capability: map[string]string{}})
+	}
+	slices.SortFunc(doc.Nodes, func(a, b core.CanvasNode) int { return strings.Compare(a.ID, b.ID) })
+	for _, a := range []string{"iot stream", "iot jobs", "iot fn", "bus jobs", "bus topic", "bus fn", "topic alerts", "topic fn", "bucket fn", "bucket alerts", "stream fn"} {
+		from, to, _ := strings.Cut(a, " ")
+		doc.Edges = append(doc.Edges, core.CanvasEdge{ID: a, Type: core.EdgeTypeRoutesTo, From: from, To: to})
+	}
+	b, err := generate.Generate(doc, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := PassesOn(b), map[string][]string{"iot": {"jobs", "stream"}, "bus": {"fn", "jobs", "topic"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 

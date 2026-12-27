@@ -88,8 +88,7 @@ type dockerProber struct {
 }
 
 func (p dockerProber) Do(ctx context.Context, container string, port int, method, path, body string) journeyrun.Answer {
-	status, ms, said, err := p.DoWait(ctx, container, port, method, path, body, 15*time.Second)
-	a := journeyrun.Answer{Status: status, Ms: ms, Said: said}
+	a, err := p.send(ctx, container, port, method, path, body, 15*time.Second)
 	if err != nil {
 		a.NoAnswer = err.Error()
 	}
@@ -98,6 +97,11 @@ func (p dockerProber) Do(ctx context.Context, container string, port int, method
 
 // DoWait is Do with the longest the request may take before curl gives up. said is what an answer that is an error says.
 func (p dockerProber) DoWait(ctx context.Context, container string, port int, method, path, body string, maxWait time.Duration) (status int, ms int64, said string, err error) {
+	a, err := p.send(ctx, container, port, method, path, body, maxWait)
+	return a.Status, a.Ms, a.Said, err
+}
+
+func (p dockerProber) send(ctx context.Context, container string, port int, method, path, body string, maxWait time.Duration) (journeyrun.Answer, error) {
 	secs := int(maxWait.Seconds())
 	if secs < 1 {
 		secs = 1
@@ -105,9 +109,16 @@ func (p dockerProber) DoWait(ctx context.Context, container string, port int, me
 	ctx, cancel := context.WithTimeout(ctx, maxWait+25*time.Second)
 	defer cancel()
 	args := []string{"run", "--rm", "--network", p.network, "--label", "preflight.run=" + p.runID, "--security-opt", "no-new-privileges",
-		CurlImage, "-sS", "-m", strconv.Itoa(secs), "-w", "\n%{http_code} %{time_total}", "-X", method}
-	if body != "" {
-		args = append(args, "-H", "Content-Type: application/json", "--data-raw", body)
+		CurlImage, "-sS", "-m", strconv.Itoa(secs), "-w", "\n%{http_code} %{time_total}"}
+	switch {
+	case method == http.MethodHead:
+		// "if you want to make a proper HEAD request, using -X HEAD does not suffice. You need to use the --head option."
+		// (https://curl.se/docs/manpage.html, --request, fetched 2026-12-27) It prints the headers, and there is no body to send.
+		args = append(args, "--head", "-o", "/dev/null")
+	case body != "":
+		args = append(args, "-X", method, "-H", "Content-Type: application/json", "--data-raw", body)
+	default:
+		args = append(args, "-X", method)
 	}
 	args = append(args, "http://"+container+":"+strconv.Itoa(port)+path)
 	var out ends
@@ -124,28 +135,37 @@ func (p dockerProber) DoWait(ctx context.Context, container string, port int, me
 		if len(msg) > 200 {
 			msg = msg[:200]
 		}
-		return 0, elapsed, "", errors.New(msg)
+		return journeyrun.Answer{Ms: elapsed}, errors.New(msg)
 	}
 	answer, last := "", out.String()
 	if i := strings.LastIndexByte(last, '\n'); i >= 0 {
 		answer, last = last[:i], last[i+1:]
 	}
 	code, seconds, _ := strings.Cut(strings.TrimSpace(last), " ")
-	if status, err = strconv.Atoi(code); err != nil {
-		return 0, 0, "", errors.New("the answer could not be read")
-	}
-	if status >= 400 {
-		said = applyerr.NewScrubber(nil).Scrub(traffic.AnswerText(answer))
+	status, err := strconv.Atoi(code)
+	if err != nil {
+		return journeyrun.Answer{}, errors.New("the answer could not be read")
 	}
 	took, _ := strconv.ParseFloat(seconds, 64)
-	return status, int64(took * 1000), said, nil
+	// Docker needs a while to start the container, and to remove it. The last line comes in between: "Make curl display information on
+	// stdout after a completed transfer." (same page, --write-out)
+	a := journeyrun.Answer{Status: status, Ms: int64(took * 1000), Left: out.last.Add(-time.Duration(took * float64(time.Second)))}
+	if status >= 400 {
+		a.Said = applyerr.NewScrubber(nil).Scrub(traffic.AnswerText(answer))
+	}
+	return a, nil
 }
 
-// ends keeps the beginning and the end of what is written to it: an app can answer with anything, and only these are read.
-type ends struct{ head, tail []byte }
+// ends keeps the beginning and the end of what is written to it, and when the last of it came: an app can answer with anything, and only
+// these are read.
+type ends struct {
+	head, tail []byte
+	last       time.Time
+}
 
 func (e *ends) Write(b []byte) (int, error) {
 	n := len(b)
+	e.last = time.Now()
 	take := min(n, 4096-len(e.head))
 	e.head = append(e.head, b[:take]...)
 	e.tail = append(e.tail, b[take:]...)
@@ -282,7 +302,10 @@ func runJourneys(ctx context.Context, live *LiveEnv, seen traffic.Evidence, prob
 // testInput is what all tests of an environment have in common.
 func (l *LiveEnv) testInput() journeyrun.Input {
 	in := journeyrun.Input{Apps: l.Containers, Functions: l.Functions, Labels: map[string]string{}, Types: map[string]string{},
-		Targets: map[string]journeyrun.Target{}, Coverage: (&AppsStage{}).coverage}
+		Targets: map[string]journeyrun.Target{}, Coverage: (&AppsStage{}).coverage, Wired: locallab.PassesOn(l.Bundle), Arrows: arrowsOf(l.Doc), Past: l.tests}
+	if in.Past == nil {
+		in.Past = &journeyrun.Past{}
+	}
 	for _, n := range l.Doc.Nodes {
 		in.Labels[n.ID] = n.Label
 	}
@@ -297,6 +320,27 @@ func (l *LiveEnv) testInput() journeyrun.Input {
 		}
 	}
 	return in
+}
+
+// arrowsOf says where the arrows of each part lead. One that goes through a private endpoint leads to what is behind it.
+func arrowsOf(doc core.CanvasDocument) map[string][]string {
+	out, endpoint := map[string][]string{}, map[string]bool{}
+	for _, n := range doc.Nodes {
+		endpoint[n.ID] = n.ServiceID == "aws_vpc_endpoint"
+	}
+	for _, e := range doc.Edges {
+		if e.Type != core.EdgeTypeContainedIn {
+			out[e.From] = append(out[e.From], e.To)
+		}
+	}
+	for from, all := range out {
+		for _, to := range slices.Clone(all) {
+			if endpoint[to] && !endpoint[from] {
+				out[from] = append(out[from], out[to]...)
+			}
+		}
+	}
+	return out
 }
 
 // nameOf is what the local AWS calls a part in its API, or "" for one that it does not have.

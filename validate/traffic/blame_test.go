@@ -46,6 +46,8 @@ func TestDiagnoseNamesTheCause(t *testing.T) {
 		"gave up after a failure":  {facts: Facts{Status: 500, Calls: []Call{put(500, "InternalServerError", "disk"), gone(put(0, "", ""))}}, node: "table", kind: KindService, says: "Orders could not do the call PutItem of Orders API: InternalServerError: disk", seenBy: "app"},
 		"no answer and no reason":  {facts: Facts{NoAnswer: "timed out after 15 s"}, node: "app", kind: KindNoAnswer, says: "Orders API did not answer: timed out after 15 s"},
 		"an old error in a log":    {facts: Facts{Status: 200, Log: trace}},
+		"the word error in a line": {facts: Facts{Log: []string{"batch done records=1 error=0", "batch done without error", `{"level":"INFO","message":"batch done","error":null}`, "[ERROR] the cache is not there, going on without it"}}},
+		"the runtime says it":      {facts: Facts{Log: []string{"2026-12-27T15:04:05.005Z 8f507cfc-1111-4222-8333-1234567890ab Task timed out after 30.03 seconds"}}, node: "app", kind: KindError, says: "Orders API failed: Task timed out after 30.03 seconds"},
 		"unknown thing was called": {facts: Facts{Calls: []Call{{From: "app", Service: "dynamodb", Operation: "PutItem", Resource: "ordrs", Status: 400, ErrorType: "ResourceNotFoundException"}}}, node: "app", kind: KindRefused, says: "Orders API made the call PutItem about ordrs, and the local AWS has nothing of that name."},
 	} {
 		t.Run(name, func(t *testing.T) {

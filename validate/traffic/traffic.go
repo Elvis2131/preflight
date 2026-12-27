@@ -69,6 +69,9 @@ type Evidence interface {
 	// LogSince is what the code of node wrote at or after t, the oldest first, scrubbed, at most the last 200 lines. A node without a
 	// log has none.
 	LogSince(ctx context.Context, node string, t time.Time) ([]string, error)
+	// Starts is the last line of each start of the function of node since t, the oldest start first. Each has a container of its own: the
+	// local AWS makes a new one when the one before has ended or is busy. A node that is no function has none.
+	Starts(ctx context.Context, node string, t time.Time) ([]string, error)
 	// Stopped tells how the program of node ended, or nil when it runs or has no program that runs all the time.
 	Stopped(ctx context.Context, node string) *Stop
 	// Show puts the state of a test on the feed.

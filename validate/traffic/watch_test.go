@@ -32,6 +32,8 @@ type local struct {
 	events map[string][]event
 	stream []time.Time // when each record arrived
 	headed http.Header // of the last request
+
+	container string // that the functions write from now
 }
 
 func (l *local) Run(_ context.Context, _ string, env []string, out io.Writer, name string, args ...string) error {
@@ -112,7 +114,7 @@ func (l *local) RoundTrip(r *http.Request) (*http.Response, error) {
 func (l *local) writes(function, text string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.events[function] = append(l.events[function], event{fmt.Sprint("e", len(l.events[function])), time.Now().UnixMilli(), text})
+	l.events[function] = append(l.events[function], event{fmt.Sprint("e", len(l.events[function])), time.Now().UnixMilli(), text, l.container})
 }
 
 func (l *local) prints(container, text string) {
@@ -1180,10 +1182,34 @@ func TestLogSinceAsksAtOnce(t *testing.T) {
 	})
 }
 
+// Each container of a function writes to a stream of its own, so its starts can be told apart from lines that one start writes again.
+func TestTheStartsOfAFunction(t *testing.T) {
+	inBubble(t, design(), func(t *testing.T, w *Watch, l *local) {
+		w.Started(running())
+		l.container = "2026/12/27/[$LATEST]before"
+		l.writes("writer", "long ago")
+		time.Sleep(time.Second)
+		from := time.Now()
+		for _, start := range []string{"aaaa", "bbbb"} {
+			l.container = "2026/12/27/[$LATEST]" + start
+			l.writes("writer", "INIT_START Runtime Version: python:3.12")
+			l.writes("writer", "hello from "+start)
+			l.writes("writer", "no table for "+start)
+			time.Sleep(time.Second)
+		}
+		if got, err := w.Starts(t.Context(), "fn", from); err != nil || !slices.Equal(got, []string{"no table for aaaa", "no table for bbbb"}) {
+			t.Errorf("the starts ended with %q %v", got, err)
+		}
+		if got, err := w.Starts(t.Context(), "api", from); err != nil || got != nil {
+			t.Errorf("an app has the starts %q %v", got, err)
+		}
+	})
+}
+
 // With a real server: the keys are the dummy ones, a redirect is not followed, and an address that is not local is not asked.
 func TestOnlyTheLocalAWSIsAsked(t *testing.T) {
 	l := newLocal()
-	l.events["writer"] = []event{{"1", time.Now().UnixMilli(), "hello"}}
+	l.events["writer"] = []event{{EventID: "1", Timestamp: time.Now().UnixMilli(), Message: "hello"}}
 	srv := httptest.NewServer(l)
 	defer srv.Close()
 	w := New(Config{Doc: design(), Endpoint: srv.URL, Region: "eu-west-1", Runner: l})
