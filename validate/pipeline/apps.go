@@ -288,13 +288,13 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 
 	// 2. Connect: the wiring comes from the REAL apply outputs. Where the calls of the code are seen, it has an address of its own for the
 	// local AWS.
-	endpoint, away := "http://"+apprun.FlociAlias+":4566", ""
+	endpoint, here, away := "http://"+apprun.FlociAlias+":4566", lambdaOf(env).endpoint, ""
 	if env.ExternalEndpoint != "" {
 		norm, err := awsprovider.NormalizeFlociEndpoint(env.ExternalEndpoint)
 		if err != nil {
 			return nil, err
 		}
-		endpoint = awsprovider.FlociEndpointForContainers(norm)
+		endpoint, here = awsprovider.FlociEndpointForContainers(norm), norm
 		if len(seen.own) == 0 { // a container that reaches the recorder reaches the server
 			away = awsprovider.FlociContainerWarning(norm, endpoint != norm && locallab.EngineOnLinux(ctx, a.runRunner(), cmp.Or(a.HostOS, runtime.GOOS)))
 		}
@@ -332,7 +332,7 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 			asFunctions[f.node], functionNames[f.node] = f.startedBy(), f.name
 		}
 	}
-	if err := a.setUpFunctions(ctx, env, fns, asFunctions, seen.own, emit); err != nil {
+	if err := a.setUpFunctions(ctx, env, fns, asFunctions, seen.ofFunctions, emit); err != nil {
 		return nil, err
 	}
 
@@ -350,7 +350,7 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 			emit(locallab.Event{Phase: locallab.PhaseAppLog, Step: locallab.StepConnect, NodeID: s.NodeID, Message: note})
 		}
 	}
-	rt := &apprun.Runtime{RunID: env.Lab.RunID, Runner: a.RunRunner, ExternalEndpoint: env.ExternalEndpoint, Proxy: env.ExternalEndpoint == "", Upstream: seen.upstream}
+	rt := &apprun.Runtime{RunID: env.Lab.RunID, Runner: a.RunRunner, ExternalEndpoint: env.ExternalEndpoint, Proxy: env.ExternalEndpoint == "", Upstream: seen.upstream, LocalAWS: here}
 	rt.Front = func(node, address string) string {
 		at, closeIt, err := traffic.OpenFront(address, func(status int, ms int64) { watch.Request(node, status, ms) })
 		if err != nil {

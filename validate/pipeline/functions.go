@@ -161,7 +161,7 @@ func (a *AppsStage) imageID(ctx context.Context, tag string) string {
 // askAgain asks once more about each function whose program ended at the first call. Many programs read their variables first and give up
 // where one is missing, and those were not known then. The code runs for real this time, but before any app does.
 func (a *AppsStage) askAgain(ctx context.Context, env locallab.StageEnv, fns []*function, emit func(locallab.Event)) {
-	wiring := a.functionWiring(env)
+	wiring := a.functionWiring(env, nil)
 	for _, f := range fns {
 		if f.verdict != programEnded || ctx.Err() != nil {
 			continue
@@ -411,11 +411,17 @@ func functionVariables(w generate.AppWiring, own string) (vars map[string]string
 	return vars, inside
 }
 
-// functionWiring is the wiring of each function by its node. It has no address of the local AWS: see functionVariables.
-func (a *AppsStage) functionWiring(env locallab.StageEnv) map[string]generate.AppWiring {
-	wiring := map[string]generate.AppWiring{}
-	for _, w := range generate.PlanWiring(a.Doc, a.Bundle, generate.OutputValues(env.Result.Outputs), generate.WiringEnv{Region: lambdaOf(env).region}) {
-		wiring[w.NodeID] = w
+// functionWiring is the wiring of each function by its node. own is the address of the local AWS that was made for each: it is in the
+// address of a queue too, or the calls to that queue would pass the recorder by. A function without one gets the addresses as the local AWS
+// reports them.
+func (a *AppsStage) functionWiring(env locallab.StageEnv, own map[string]string) map[string]generate.AppWiring {
+	wiring, outputs := map[string]generate.AppWiring{}, generate.OutputValues(env.Result.Outputs)
+	for node := range functionImages(a.Doc, a.Bundle) {
+		for _, w := range generate.PlanWiring(a.Doc, a.Bundle, outputs, generate.WiringEnv{Endpoint: own[node], Region: lambdaOf(env).region}) {
+			if w.NodeID == node {
+				wiring[node] = w
+			}
+		}
 	}
 	return wiring
 }
@@ -441,7 +447,7 @@ func functionFailed(f *function, emit func(locallab.Event), what string, err err
 // setUpFunctions gives each function that runs its code and its variables. Nothing starts one yet. own is the address of the local AWS that
 // was made for each.
 func (a *AppsStage) setUpFunctions(ctx context.Context, env locallab.StageEnv, fns []*function, asFunctions map[string][]string, own map[string]string, emit func(locallab.Event)) error {
-	api, wiring := lambdaOf(env), a.functionWiring(env)
+	api, wiring := lambdaOf(env), a.functionWiring(env, own)
 	for _, f := range fns {
 		if f.verdict != runs {
 			continue

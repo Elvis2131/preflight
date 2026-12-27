@@ -1,6 +1,8 @@
 package pipeline
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,6 +36,7 @@ type fake struct {
 	fn    func(r run, out io.Writer) error
 	// A container that tries to reach the recorder does so, unless there is no way. It is not among the calls.
 	noWay bool
+	at    string // the IP address that it says it reached, containerIP when this is empty
 	tries []run
 }
 
@@ -46,7 +49,10 @@ func (f *fake) Run(ctx context.Context, _ string, _ []string, out io.Writer, nam
 		if args[0] == "run" && f.noWay {
 			return errors.New("exit status 7")
 		}
-		return Curl(ctx, out, args)
+		var got bytes.Buffer
+		err := Curl(ctx, &got, args)
+		_, _ = io.WriteString(out, strings.ReplaceAll(got.String(), containerIP, cmp.Or(f.at, containerIP)))
+		return err
 	}
 	f.calls = append(f.calls, r)
 	f.mu.Unlock()
@@ -55,6 +61,9 @@ func (f *fake) Run(ctx context.Context, _ string, _ []string, out io.Writer, nam
 	}
 	return nil
 }
+
+// containerIP is the address that this computer has inside a container of Docker Desktop.
+const containerIP = "192.168.65.254"
 
 // Curl gets the addresses among args as a container does: it has another name for this computer.
 func Curl(ctx context.Context, out io.Writer, args []string) error {
@@ -72,6 +81,9 @@ func Curl(ctx context.Context, out io.Writer, args []string) error {
 		}
 		_, _ = io.Copy(out, resp.Body)
 		_ = resp.Body.Close()
+		if i := slices.Index(args, "-w"); i >= 0 {
+			_, _ = io.WriteString(out, strings.ReplaceAll(args[i+1], "%{remote_ip}", containerIP))
+		}
 	}
 	return nil
 }
@@ -472,6 +484,9 @@ func TestAppsStage_AServerOnThisComputer(t *testing.T) {
 			api, worker := envs["api"]["AWS_ENDPOINT_URL"], envs["worker"]["AWS_ENDPOINT_URL"]
 			if want := api + "/000000000000/jobs"; envs["api"]["PREFLIGHT_QUEUE_JOBS_URL"] != want {
 				t.Errorf("the queue is at %q, want %q", envs["api"]["PREFLIGHT_QUEUE_JOBS_URL"], want)
+			}
+			if got := labelled(rt, "preflight.aws"); !slices.Equal(got, []string{e.ExternalEndpoint, e.ExternalEndpoint}) {
+				t.Errorf("the apps say that the local AWS is at %q, want %q", got, e.ExternalEndpoint)
 			}
 			if live.AWSPort["api"] != portOf(api) || live.AWSPort["worker"] != portOf(worker) || portOf(api) == 0 {
 				t.Errorf("connections are counted at %v, and the apps use %s and %s", live.AWSPort, api, worker)

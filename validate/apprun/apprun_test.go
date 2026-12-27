@@ -532,6 +532,8 @@ func TestCheckEnvOwn_OnlyTheAddressThatWasMadeForTheApp(t *testing.T) {
 		{"", own, own},
 		{here, "http://host.docker.internal:51234", "http://host.docker.internal:51234"},
 		{"http://127.0.0.2:4577", "http://host.docker.internal:51234", "http://host.docker.internal:51234"},
+		{here, "http://192.168.65.254:51234", "http://192.168.65.254:51234"}, // the same, for a function
+		{here, "http://172.17.0.1:51234", "http://172.17.0.1:51234"},
 	} {
 		if err := CheckEnvOwn([]string{"AWS_ENDPOINT_URL=" + c.value}, c.external, c.own); err != nil {
 			t.Errorf("%+v: %v", c, err)
@@ -559,6 +561,14 @@ func TestCheckEnvOwn_OnlyTheAddressThatWasMadeForTheApp(t *testing.T) {
 		{here, "http://host.docker.internal:51234/x", "http://host.docker.internal:51234/x"},
 		{here, "https://sqs.us-east-1.amazonaws.com:443", "https://sqs.us-east-1.amazonaws.com:443"},
 		{"http://10.0.0.5:4566", "http://host.docker.internal:51234", "http://host.docker.internal:51234"},
+		{here, "http://192.168.65.254:51234", "http://192.168.65.253:51234"},
+		{here, "http://203.0.113.7:51234", "http://203.0.113.7:51234"},
+		{here, "http://169.254.169.254:80", "http://169.254.169.254:80"},
+		{here, "http://10.1:51234", "http://10.1:51234"},
+		{here, "http://receipts.host.docker.internal:51234", "http://receipts.host.docker.internal:51234"},
+		{here, "http://192.168.65.254:51234/x", "http://192.168.65.254:51234/x"},
+		{"", "http://192.168.65.254:51234", "http://192.168.65.254:51234"},
+		{"http://10.0.0.5:4566", "http://192.168.65.254:51234", "http://192.168.65.254:51234"},
 	} {
 		if CheckEnvOwn([]string{"AWS_ENDPOINT_URL=" + c.value}, c.external, c.own) == nil {
 			t.Errorf("%+v passed", c)

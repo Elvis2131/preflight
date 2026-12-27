@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -58,6 +59,9 @@ const (
 	ToxiproxyImage     = "ghcr.io/shopify/toxiproxy:2.9.0"
 	flociPort          = "4566"
 )
+
+// AWSLabel is the label with Runtime.LocalAWS. samples/fleet-tracking/fleet reads it.
+const AWSLabel = "preflight.aws"
 
 // Phase is a step of an app's life, for the timeline.
 type Phase string
@@ -149,6 +153,9 @@ type Runtime struct {
 	// Upstream is where the proxy passes the calls on to: the recorder of the runner, as host:port in the words of a container.
 	// "" means Floci itself.
 	Upstream string
+	// LocalAWS is where this computer finds the local AWS. Each app container has it in the label AWSLabel, for programs that are started
+	// next to the apps: the address in AWS_ENDPOINT_URL is for the calls of that one app.
+	LocalAWS string
 	// Front, when set, puts something in front of the http address of an app, and gives the address that the person gets.
 	Front func(nodeID, url string) string
 	Emit  func(Event)
@@ -205,16 +212,22 @@ func CheckEnvFor(env []string, externalEndpoint string) error {
 
 var (
 	ownAlias = regexp.MustCompile(`^http://` + FlociAlias + `-[a-z0-9-]{1,40}:` + flociPort + `$`)
-	ownPort  = regexp.MustCompile(`^http://` + regexp.QuoteMeta(awsprovider.ContainerHost) + `:[1-9][0-9]{1,4}$`)
+	ownPort  = regexp.MustCompile(`^http://([a-z0-9.]+):[1-9][0-9]{1,4}$`)
 )
 
 // ownIsLocal reports whether own can be an address that Preflight made for one app: a name of its own for the proxy in front of
-// the managed Floci, or a port of its own on this computer for a server that is on this computer too.
+// the managed Floci, or a port of its own on this computer for a server that is on this computer too. Code in a function gets that
+// one by the IP address that a container has for this computer, which is always a private one.
 func ownIsLocal(own, externalEndpoint string) bool {
 	if externalEndpoint == "" {
 		return ownAlias.MatchString(own) && own != "http://"+FlociUpstreamAlias+":"+flociPort
 	}
-	return awsprovider.FlociEndpointIsLoopback(externalEndpoint) && ownPort.MatchString(own)
+	at := ownPort.FindStringSubmatch(own)
+	if at == nil || !awsprovider.FlociEndpointIsLoopback(externalEndpoint) {
+		return false
+	}
+	ip := net.ParseIP(at[1])
+	return at[1] == awsprovider.ContainerHost || (ip != nil && ip.To4() != nil && ip.IsPrivate())
 }
 
 // CheckEnvOwn is CheckEnvFor for an app with an address of its own for the local AWS. AWS_ENDPOINT_URL must be exactly that then.
@@ -364,6 +377,9 @@ func (r *Runtime) Start(ctx context.Context, flociContainer string, apps []App) 
 		args := []string{"run", "-d", "--name", name, "--network", net,
 			"--label", "preflight.run=" + r.RunID, "--label", "preflight.node=" + a.NodeID,
 			"--security-opt", "no-new-privileges", "--env-file", envFile}
+		if r.LocalAWS != "" {
+			args = append(args, "--label", AWSLabel+"="+r.LocalAWS)
+		}
 		if strings.Contains(cmp.Or(a.Endpoint, awsprovider.FlociEndpointForContainers(external)), "//"+awsprovider.ContainerHost+":") {
 			args = append(args, "--add-host", awsprovider.ContainerHost+":host-gateway")
 		}

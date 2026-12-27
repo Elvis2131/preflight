@@ -76,6 +76,7 @@ type localLambda struct {
 	logs      map[string]bool // of the functions that were started
 	asked     []map[string]string
 	calls     []string // without the reading ones
+	hosts     []string // what the code of the person called the server
 }
 
 func newLocalLambda(t *testing.T, answers map[string]string) (*localLambda, string) {
@@ -90,6 +91,9 @@ func newLocalLambda(t *testing.T, answers map[string]string) (*localLambda, stri
 func (l *localLambda) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	target, service := r.Header.Get("X-Amz-Target"), "lambda"
 	if target == sendTarget { // from the code of the person
+		l.mu.Lock()
+		l.hosts = append(l.hosts, r.Host)
+		l.mu.Unlock()
 		return
 	}
 	if target != "" {
@@ -371,19 +375,23 @@ func TestFunctions_RunWhereTheServerCan(t *testing.T) {
 	if got := say(*evs, locallab.PhaseNotice); got != nil {
 		t.Errorf("notices %q; there is nothing to say", got)
 	}
+	// Each has an address of its own for the local AWS, so that it is known whose calls come there, also in the address of a queue. It is an
+	// IP address, or code that uses S3 would look for "bucket.host.docker.internal". No question had one.
+	own := l.functions["preflight-writer"]["AWS_ENDPOINT_URL"]
 	wantVars := map[string]string{"FROM_THE_DESIGN": "kept", "PREFLIGHT_TABLE_POSITIONS_NAME": "positions", "POSITIONS_TABLE": "positions",
-		"PREFLIGHT_QUEUE_INCOMING_POSITIONS_URL": "http://floci:4566/000000000000/positions-in"}
-	// Each has an address of its own for the local AWS, so that it is known whose calls come there. No question had one.
-	wantVars["AWS_ENDPOINT_URL"] = l.functions["preflight-writer"]["AWS_ENDPOINT_URL"]
+		"AWS_ENDPOINT_URL": own, "PREFLIGHT_QUEUE_INCOMING_POSITIONS_URL": own + "/000000000000/positions-in"}
 	if got := l.functions["preflight-writer"]; !reflect.DeepEqual(got, wantVars) {
 		t.Errorf("variables of the function = %v\nwant %v", got, wantVars)
 	}
 	for _, name := range []string{"preflight-writer", "preflight-alert"} {
 		at := l.functions[name]["AWS_ENDPOINT_URL"]
-		if !strings.HasPrefix(at, "http://host.docker.internal:") || strings.HasSuffix(url, at[len("http://host.docker.internal"):]) {
+		if !strings.HasPrefix(at, "http://"+containerIP+":") || portOf(at) == portOf(url) {
 			t.Errorf("%s finds the local AWS at %q", name, at)
 		}
-		send(t, strings.Replace(at, "host.docker.internal", "127.0.0.1", 1), "")
+		send(t, strings.Replace(at, containerIP, "127.0.0.1", 1), strings.TrimPrefix(at, "http://"))
+	}
+	if at := strings.Replace(strings.TrimPrefix(url, "http://"), "127.0.0.1", "host.docker.internal", 1); !slices.Equal(l.hosts, []string{at, at}) {
+		t.Errorf("the server was asked as %q, want %q", l.hosts, at)
 	}
 	if got := calls.all(); len(got) != 2 || got[0].From != "writer" || got[1].From != "alert" {
 		t.Errorf("calls = %+v", got)
@@ -401,13 +409,10 @@ func TestFunctions_RunWhereTheServerCan(t *testing.T) {
 		t.Errorf("images = %v; want the ones that were just built, by ID", l.images)
 	}
 	log := strings.Join(say(*evs, locallab.PhaseAppLog), "\n")
-	for _, w := range []string{"alert PREFLIGHT_QUEUE_ALERTS_URL is an address with localhost"} {
-		if !strings.Contains(log, w) {
-			t.Errorf("nothing says %q:\n%s", w, log)
+	for _, w := range []string{"is an address with localhost", "Alert handler is configured locally but nothing runs behind it"} {
+		if strings.Contains(log, w) {
+			t.Errorf("a function that runs is said to have a problem: %q\n%s", w, log)
 		}
-	}
-	if strings.Contains(log, "Alert handler is configured locally but nothing runs behind it") {
-		t.Errorf("a function that runs is said to be nothing:\n%s", log)
 	}
 	if !l.on["alerts"] || !l.on["positions-in"] {
 		t.Errorf("triggers on: %v", l.on)
@@ -421,6 +426,46 @@ func TestFunctions_RunWhereTheServerCan(t *testing.T) {
 
 	stop(context.Background())
 	l.nothingLeft()
+}
+
+// The IP address of this computer is not always known, and a container cannot always reach Preflight.
+func TestFunctions_TheAddressTheyGet(t *testing.T) {
+	const alerts, says = "/000000000000/alerts", "alert PREFLIGHT_QUEUE_ALERTS_URL is an address with localhost"
+	for name, c := range map[string]struct {
+		noWay bool
+		ip    string // that the container says it reached
+		at    string // what the address starts with, "" when they get none of their own
+		queue string
+	}{
+		"by IP":                              {at: "http://" + containerIP + ":"},
+		"by name, as there is no IP":         {ip: "0.0.0.0", at: "http://host.docker.internal:"},
+		"by name, as the IP is no local one": {ip: "203.0.113.7", at: "http://host.docker.internal:"},
+		"by name, as it is IPv6":             {ip: "fdc4:f303:9324::254", at: "http://host.docker.internal:"},
+		"none":                               {noWay: true, queue: "http://localhost:4566" + alerts},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l, url := newLocalLambda(t, map[string]string{"sha256:writer": saysNoHandler, "sha256:alert": saysNoHandler})
+			s, e, rt, _ := functionStage(t, url)
+			rt.noWay, rt.at = c.noWay, c.ip
+			emit, evs := collect()
+			stop, err := s.Run(context.Background(), e, emit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stop(context.Background())
+			vars := l.functions["preflight-alert"]
+			own := vars["AWS_ENDPOINT_URL"]
+			if (c.at == "") != (own == "") || !strings.HasPrefix(own, c.at) {
+				t.Errorf("the function finds the local AWS at %q, want %q", own, c.at)
+			}
+			if want := cmp.Or(c.queue, own+alerts); vars["PREFLIGHT_QUEUE_ALERTS_URL"] != want {
+				t.Errorf("the queue is at %q, want %q", vars["PREFLIGHT_QUEUE_ALERTS_URL"], want)
+			}
+			if log := strings.Join(say(*evs, locallab.PhaseAppLog), "\n"); strings.Contains(log, says) != (own == "") {
+				t.Errorf("the person reads\n%s", log)
+			}
+		})
+	}
 }
 
 // Without a network of containers there is nothing for Docker to do after the build.

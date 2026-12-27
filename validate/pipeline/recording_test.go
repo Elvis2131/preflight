@@ -123,6 +123,17 @@ func after(f *fake, name string) []string {
 	return out
 }
 
+// labelled are the values of a label in all that was started.
+func labelled(f *fake, name string) []string {
+	var out []string
+	for _, l := range after(f, "--label") {
+		if v, ok := strings.CutPrefix(l, name+"="); ok {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 func TestRecording_EachAppHasANameOfItsOwnBeforeTheManagedFloci(t *testing.T) {
 	floci, asked := standIn(t)
 	doc, b := design(t, appDir(t), appDir(t))
@@ -163,6 +174,9 @@ func TestRecording_EachAppHasANameOfItsOwnBeforeTheManagedFloci(t *testing.T) {
 	if envs["api"]["AWS_ENDPOINT_URL"] != "http://"+api+":4566" || envs["api"]["PREFLIGHT_QUEUE_JOBS_URL"] != "http://"+api+":4566/000000000000/jobs" || envs["worker"]["AWS_ENDPOINT_URL"] != "http://"+worker+":4566" {
 		t.Errorf("the apps got %v", envs)
 	}
+	if got := labelled(rt, apprun.AWSLabel); !slices.Equal(got, []string{floci, floci}) {
+		t.Errorf("the apps say that the local AWS is at %q", got)
+	}
 	port := portOf("http://" + upstream[0])
 	at := fmt.Sprintf("http://127.0.0.1:%d", port)
 	send(t, at, worker+":4566")
@@ -170,7 +184,7 @@ func TestRecording_EachAppHasANameOfItsOwnBeforeTheManagedFloci(t *testing.T) {
 	if got := asked(); !slices.Equal(got, []string{"floci:4566", "floci:4566"}) {
 		t.Errorf("Floci was asked as %q", got)
 	}
-	if got := calls.all(); len(got) != 1 || got[0].From != "worker" || got[0].To != "jobs" {
+	if got := calls.all(); len(got) != 2 || got[0].From != "worker" || got[0].To != "jobs" || got[1].From != "" || !got[1].Stray {
 		t.Errorf("calls = %+v", got)
 	}
 	if !reflect.DeepEqual(r.Covered, map[string]bool{"api": true, "worker": true}) || r.Unseen != nil || !reflect.DeepEqual(r.Containers, live.Containers) || len(r.Containers) != 2 {

@@ -5,6 +5,7 @@ package pipeline
 //
 //	Preflight's own Floci      app -> floci-<part>:4566 (Toxiproxy, for faults) -> recorder -> Floci
 //	a server on this computer  app or function -> host.docker.internal:<port of this part> -> recorder -> the server
+//	                           (a function gets the IP address of that name)
 //
 // A container must be able to reach the recorder. That is tried before anything counts on it. Where it does not work, and for a server on
 // another computer, everything is connected as it would be without a recorder, and the parts are said to be unseen.
@@ -45,10 +46,17 @@ const (
 type recording struct {
 	rec *traffic.Recorder
 	// own is the address of the local AWS that only the code of a canvas node gets. It is empty when nothing is seen.
-	own      map[string]string
-	upstream string // where the proxy in front of the managed Floci leads
-	why      string // why the calls cannot be seen
-	notice   string // what the person has to know of that
+	own map[string]string
+	// ofFunctions is the same address for code that runs as a function, by IP where that is known. The host name is no use to the S3 clients
+	// of the AWS SDKs: they put the bucket in front of it, and "receipts.host.docker.internal" is nobody (tried with Docker Desktop 29.8 on
+	// 2026-12-27). For an endpoint with an IP they put it in the path: in the endpoint rules of S3 that all of them follow, "isIp" leads to
+	// "{url#scheme}://{url#authority}{url#normalizedPath}{Bucket}" and without it to "{url#scheme}://{Bucket}.{url#authority}{url#path}"
+	// (botocore/data/s3/2006-03-01/endpoint-rule-set-1.json of github.com/boto/botocore, fetched 2026-12-27). Floci's own name works for a
+	// function, as Floci answers for every name that ends in it (EmbeddedDnsServer, Floci 2.2.0).
+	ofFunctions map[string]string
+	upstream    string // where the proxy in front of the managed Floci leads
+	why         string // why the calls cannot be seen
+	notice      string // what the person has to know of that
 }
 
 func (r *recording) close() {
@@ -115,9 +123,22 @@ func (a *AppsStage) record(ctx context.Context, env locallab.StageEnv, nodes []s
 			out.own[node] = "http://" + alias + ":4566"
 		}
 	}
-	if err != nil || !a.reaches(ctx, env.Lab.RunID, rec, ports, onLinux) {
+	if err != nil {
 		rec.Close()
 		return failed
+	}
+	ip, reached := a.reaches(ctx, env.Lab.RunID, rec, ports, onLinux)
+	if !reached {
+		rec.Close()
+		return failed
+	}
+	out.ofFunctions = out.own
+	if external && ip != "" {
+		rec.Name(ip, "")
+		out.ofFunctions = map[string]string{}
+		for node, at := range out.own {
+			out.ofFunctions[node] = strings.Replace(at, awsprovider.ContainerHost, ip, 1)
+		}
 	}
 	return out
 }
@@ -137,9 +158,10 @@ func (a *AppsStage) bridge(ctx context.Context) string {
 	return ""
 }
 
-// reaches reports whether a container gets the word of the recorder at each of ports. With Docker Engine on Linux it asks from a network
-// of its own, as the apps will be in one: a firewall can treat that in another way than Docker's default network.
-func (a *AppsStage) reaches(ctx context.Context, runID string, rec *traffic.Recorder, ports []int, onLinux bool) bool {
+// reaches reports whether a container gets the word of the recorder at each of ports, and at which IP address: "" when that is none that
+// code may be given (apprun.CheckEnvOwn). With Docker Engine on Linux it asks from a network of its own, as the apps will be in one: a
+// firewall can treat that in another way than Docker's default network.
+func (a *AppsStage) reaches(ctx context.Context, runID string, rec *traffic.Recorder, ports []int, onLinux bool) (ip string, ok bool) {
 	ctx, cancel := context.WithTimeout(ctx, reachLimit)
 	defer cancel()
 	docker := func(ctx context.Context, out io.Writer, args ...string) error {
@@ -156,21 +178,28 @@ func (a *AppsStage) reaches(ctx context.Context, runID string, rec *traffic.Reco
 	}
 	if onLinux {
 		if docker(ctx, io.Discard, "network", "create", "--label", "preflight.run="+runID, name) != nil {
-			return false
+			return "", false
 		}
 		defer remove("network", "rm", name)
 		args = append(args, "--network", name)
 	}
-	args = append(args, CurlImage, "-sS", "--fail-early", "-m", "10")
+	// remote_ip: "The remote IP address of the most recently done connection - can be either IPv4 or IPv6."
+	// (https://curl.se/docs/manpage.html, fetched 2026-12-27)
+	args = append(args, CurlImage, "-4", "-sS", "--fail-early", "-m", "10", "-w", "%{remote_ip}\n")
 	for _, p := range ports {
 		args = append(args, "http://"+awsprovider.ContainerHost+":"+strconv.Itoa(p)+path)
 	}
 	var out bytes.Buffer
 	if err := docker(ctx, &out, args...); err != nil {
 		remove("rm", "-f", name) // one that was cut off runs on
-		return false
+		return "", false
 	}
-	return strings.Count(out.String(), word) == len(ports)
+	for _, line := range strings.Fields(out.String()) {
+		if at := net.ParseIP(line); at != nil && at.To4() != nil && at.IsPrivate() {
+			ip = line
+		}
+	}
+	return ip, strings.Count(out.String(), word) == len(ports)
 }
 
 // portOf is the port of an address, 0 when it has none.

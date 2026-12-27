@@ -28,6 +28,31 @@ import (
 	"preflight/validate/traffic"
 )
 
+// With a server of the person's own, a container finds the recorder at the IP address that a function is given, and the server is asked by
+// the name that it has in a container.
+func TestLive_AFunctionFindsTheRecorderByIP(t *testing.T) {
+	if os.Getenv("PREFLIGHT_LOCALLAB_LIVE") == "" {
+		t.Skip("PREFLIGHT_LOCALLAB_LIVE not set")
+	}
+	server, asked := standIn(t)
+	runID := "recorder-ip-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	seen := (&AppsStage{}).record(context.Background(), locallab.StageEnv{Lab: &locallab.Lab{RunID: runID}, ExternalEndpoint: server}, []string{"writer"})
+	defer seen.close()
+	at := seen.ofFunctions["writer"]
+	if at == "" || strings.Contains(at, awsprovider.ContainerHost) {
+		t.Fatalf("a function finds the local AWS at %q, and that is no IP address", at)
+	}
+	if err := apprun.CheckEnvOwn([]string{"AWS_ENDPOINT_URL=" + at}, server, at); err != nil {
+		t.Error(err)
+	}
+	if out, err := exec.Command("docker", "run", "--rm", "--label", "preflight.run="+runID, CurlImage, "-sS", "-m", "10", at+"/receipts/1").CombinedOutput(); err != nil || string(out) != "{}" {
+		t.Errorf("a container at %s got %q %v", at, out, err)
+	}
+	if want := strings.Replace(strings.TrimPrefix(server, "http://"), "127.0.0.1", awsprovider.ContainerHost, 1); !slices.Equal(asked(), []string{want}) {
+		t.Errorf("the server was asked as %q, want %q", asked(), want)
+	}
+}
+
 func TestLive_TheCallsOfEachAppAreSeen(t *testing.T) {
 	if os.Getenv("PREFLIGHT_LOCALLAB_LIVE") == "" {
 		t.Skip("PREFLIGHT_LOCALLAB_LIVE not set")
