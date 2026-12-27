@@ -290,9 +290,9 @@ func (s *seen) long() bool {
 }
 
 // OpenFront opens an address on this computer for an app that Docker has published at to. It passes everything on, and tells of each
-// request how it was answered, and after how long: once, when the answer begins, so also for one that never ends. status is 0 when the
-// app did not answer. It is there until close is called.
-func OpenFront(to string, heard func(status int, ms int64)) (at string, closeIt func(), err error) {
+// request (its method and path) how it was answered, and after how long: once, when the answer begins, so also for one that never ends.
+// status is 0 when the app did not answer. It is there until close is called.
+func OpenFront(to string, heard func(request string, status int, ms int64)) (at string, closeIt func(), err error) {
 	u, err := url.Parse(to)
 	if err != nil {
 		return "", nil, err
@@ -308,6 +308,7 @@ func OpenFront(to string, heard func(status int, ms int64)) (at string, closeIt 
 	since := func(req *http.Request) int64 {
 		return time.Since(req.Context().Value(began{}).(time.Time)).Milliseconds()
 	}
+	name := func(req *http.Request) string { return req.Method + " " + req.URL.Path }
 	transport := &http.Transport{DisableCompression: true, MaxIdleConnsPerHost: 20, IdleConnTimeout: 30 * time.Second, ExpectContinueTimeout: time.Second}
 	quiet := log.New(io.Discard, "", 0)
 	proxy := &httputil.ReverseProxy{
@@ -318,12 +319,12 @@ func OpenFront(to string, heard func(status int, ms int64)) (at string, closeIt 
 		},
 		Transport: transport, FlushInterval: -1, ErrorLog: quiet,
 		ModifyResponse: func(resp *http.Response) error {
-			heard(resp.StatusCode, since(resp.Request))
+			heard(name(resp.Request), resp.StatusCode, since(resp.Request))
 			return nil
 		},
 		ErrorHandler: func(_ http.ResponseWriter, req *http.Request, _ error) {
 			if req.Context().Err() == nil { // else the person has closed the page
-				heard(0, since(req))
+				heard(name(req), 0, since(req))
 			}
 			panic(http.ErrAbortHandler) // as Docker does it: the connection ends
 		},

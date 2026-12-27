@@ -372,7 +372,7 @@ func TestRecorder_WithoutAnAnswer(t *testing.T) {
 	if got[0].Status != 0 || got[0].To != "photos" || got[0].ErrorText != "the local AWS did not answer" || !got[0].Failed() {
 		t.Errorf("%+v", got[0])
 	}
-	if got[1].Status != 0 || got[1].Operation != "SendMessage" || got[1].ErrorText != "the code did not wait for the answer" {
+	if got[1].Status != 0 || got[1].Operation != "SendMessage" || got[1].ErrorText != "the code did not wait for the answer" || !got[1].Gone || got[0].Gone {
 		t.Errorf("%+v", got[1])
 	}
 	// What the end of the environment cuts off is nobody's fault.
@@ -449,11 +449,11 @@ func TestFront(t *testing.T) {
 	defer app.Close()
 	defer close(stay)
 	var mu sync.Mutex
-	var heard []int
-	at, closeIt, err := OpenFront(app.URL, func(status int, ms int64) {
+	var heard []string
+	at, closeIt, err := OpenFront(app.URL, func(request string, status int, ms int64) {
 		mu.Lock()
 		defer mu.Unlock()
-		heard = append(heard, status)
+		heard = append(heard, fmt.Sprint(request, " ", status))
 		if ms < 0 {
 			t.Errorf("%d ms", ms)
 		}
@@ -493,7 +493,7 @@ func TestFront(t *testing.T) {
 		t.Errorf("over the socket came %q", b)
 	}
 	mu.Lock()
-	if want := []int{200, 500, 0, 200, 101}; !slices.Equal(heard, want) {
+	if want := []string{"GET /a 200", "GET /fails 500", "POST /dies 0", "GET /events 200", "GET /socket 101"}; !slices.Equal(heard, want) {
 		t.Errorf("heard %v, want %v", heard, want)
 	}
 	mu.Unlock()

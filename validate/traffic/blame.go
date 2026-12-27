@@ -15,7 +15,7 @@ type Kind string
 
 const (
 	KindStopped  Kind = "stopped"   // its program ended
-	KindNoAnswer Kind = "no_answer" // a request to it, or a call of another part to it, got no answer
+	KindNoAnswer Kind = "no_answer" // a request to it, or a call of another part to it, got no answer; or its code did not wait for one
 	KindError    Kind = "error"     // its own code failed
 	KindRefused  Kind = "refused"   // it asked a service for something that the service refused
 	KindService  Kind = "service"   // a service could not do what it was rightly asked
@@ -75,6 +75,7 @@ func Diagnose(f Facts) *Problem {
 		return p(f.Node, KindStopped, with(fmt.Sprintf("%s stopped with exit code %d", name, f.Stop.ExitCode), line), line)
 	}
 	answered := f.Status > 0 && f.Status < 500 && f.NoAnswer == ""
+	gaveUp := ""
 	if c := failing(f.Calls); c != nil && !answered {
 		to := cmp.Or(c.Resource, "the local AWS")
 		if c.To != "" {
@@ -82,6 +83,8 @@ func Diagnose(f Facts) *Problem {
 		}
 		said := strings.TrimSuffix(cmp.Or(c.ErrorType, statusWords(c.Status))+": "+c.ErrorText, ": ")
 		switch {
+		case c.Gone: // nobody knows whether an answer would have come, so this is about the code, and its log can say it better
+			gaveUp = fmt.Sprintf("it gave up on the call %s after %d ms, before %s answered", c.Operation, c.Ms, to)
 		case c.Status == 0:
 			return p(cmp.Or(c.To, f.Node), KindNoAnswer, with(fmt.Sprintf("%s did not answer the call %s of %s", to, c.Operation, name), c.ErrorText), c.ErrorText)
 		case c.Status >= 500 || c.throttled():
@@ -94,20 +97,25 @@ func Diagnose(f Facts) *Problem {
 	}
 	switch {
 	case f.NoAnswer != "":
-		return p(f.Node, KindNoAnswer, with(name+" did not answer", cmp.Or(line, f.NoAnswer)), cmp.Or(line, f.NoAnswer))
+		line = cmp.Or(line, gaveUp, f.NoAnswer)
+		return p(f.Node, KindNoAnswer, with(name+" did not answer", line), line)
 	case f.Status >= 500:
-		line = cmp.Or(line, f.Said)
+		line = cmp.Or(line, gaveUp, f.Said)
 		return p(f.Node, KindError, with(fmt.Sprintf("%s answered %d", name, f.Status), line), line)
 	case f.Status >= 400:
 		return p(f.Node, KindRefused, with(fmt.Sprintf("%s answered %d, so it did not accept the request", name, f.Status), f.Said), cmp.Or(f.Said, line))
 	case wrote && f.Status == 0:
 		return p(f.Node, KindError, with(name+" failed", line), line)
+	case gaveUp != "":
+		return p(f.Node, KindNoAnswer, with(name+" failed", gaveUp), gaveUp)
 	}
 	return nil
 }
 
-// failing is the newest failed call that was not made good: a program that tries again and gets through has no problem.
+// failing is the newest failed call that was not made good: a program that tries again and gets through has no problem. One that the code
+// gave up comes last: code that fails at one call often gives up the others.
 func failing(calls []Call) *Call {
+	var gone *Call
 	for i, c := range slices.Backward(calls) {
 		if !c.Failed() {
 			continue
@@ -115,10 +123,13 @@ func failing(calls []Call) *Call {
 		if !slices.ContainsFunc(calls[i+1:], func(o Call) bool {
 			return o.Service == c.Service && o.Operation == c.Operation && o.Resource == c.Resource && !o.Failed()
 		}) {
-			return &calls[i]
+			if !c.Gone {
+				return &calls[i]
+			}
+			gone = cmp.Or(gone, &calls[i])
 		}
 	}
-	return nil
+	return gone
 }
 
 // Expected reports whether a refusal is a normal answer that programs count on: a condition that does not hold, a look at whether
@@ -133,9 +144,17 @@ func (c Call) Expected() bool {
 		return c.Service == "dynamodb" && c.Operation == "CreateTable"
 	case "BucketAlreadyOwnedByYou":
 		return c.Operation == "CreateBucket"
+	case "TransactionCanceledException":
+		return conditionsOnly.MatchString(c.ErrorText)
 	}
 	return c.Service == "s3" && c.Status == 404 && c.ErrorType != "NoSuchBucket" && (c.Operation == "HeadObject" || c.Operation == "GetObject")
 }
+
+// conditionsOnly finds a transaction that was cancelled for nothing but a condition: "if an item has no error it will have None code and Null
+// message", "Conditional Check Failed: Code: ConditionalCheckFailed". (Amazon DynamoDB API Reference, API_TransactWriteItems.html, fetched
+// 2026-12-27) The codes stand at the end of the message, in the order of the items: "... specific reasons [ConditionalCheckFailed, None]"
+// (TransactionCanceledException, Floci 2.2.0).
+var conditionsOnly = regexp.MustCompile(`\[(?:None, )*ConditionalCheckFailed(?:, (?:None|ConditionalCheckFailed))*\]$`)
 
 // throttled: AWS gives these with status 400 too, and they say something about the service and not about the request.
 func (c Call) throttled() bool {

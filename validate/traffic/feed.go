@@ -170,6 +170,7 @@ func (w *Watch) Feed(ctx context.Context, after int64, wait time.Duration) Feed 
 		w.asked = time.Now()
 		w.follow()
 		if behind := w.seq - after; behind < 0 || behind > int64(len(w.frames)) {
+			w.cut() // what stands in no frame would not be taken back in one either
 			out := Feed{Frames: []Frame{w.reset()}, Next: w.seq}
 			w.mu.Unlock()
 			return out
@@ -201,8 +202,11 @@ func (w *Watch) Show(t TestState) {
 	t.Steps = slices.Clone(t.Steps)
 	w.test, w.newTest = &t, true
 	w.testing = time.Time{}
-	if t.Outcome == OutcomeRunning {
+	switch t.Outcome {
+	case OutcomeRunning:
 		w.testing = time.Now()
+	case OutcomePassed:
+		w.passed(t)
 	}
 	w.follow()
 	w.cut()

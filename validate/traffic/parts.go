@@ -2,7 +2,6 @@ package traffic
 
 import (
 	"cmp"
-	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -14,14 +13,20 @@ const (
 	// slack is how far a time from a log may be off: Docker has a clock of its own where it runs in a virtual machine. A stack trace is
 	// written in less, too.
 	slack = 250 * time.Millisecond
-	// settle is how long a part has to go on without an error until it is said to do well again.
-	settle = time.Second
-	// startGap: Floci writes no line for the start of a function, so how often it was started cannot be seen. What it does within this
-	// time counts as one start. Floci looks for new records and messages once a second.
+	// settle is how long a part has to go on without an error until it is said to do well again. One that fails again within comesBack has
+	// to go on for that much longer than it did before: a function can wait for a while and then fail, each time.
+	settle    = time.Second
+	comesBack = time.Minute
+	// Floci writes no line for the start of a function, so how often it was started cannot be seen. What it does within startGap counts
+	// as one start, and so does what it does without a pause. Floci looks for new records and messages once a second.
 	startGap = 800 * time.Millisecond
+	pause    = 400 * time.Millisecond
 
-	keepLines  = 400 // of the log of one part
-	faultLines = 200 // that go with a request that failed
+	keepLines   = 400 // of the log of one part
+	faultLines  = 200 // that go with a request that failed
+	badRequests = 20  // of one part, that were not made good
+	// aftermath is how long after a failure what the code writes, or fails at, is still about that one.
+	aftermath = 2 * time.Second
 )
 
 // line is one line of a log.
@@ -44,20 +49,24 @@ type part struct {
 	container string // of its app, or ""
 	function  string // its name in the local AWS, or ""
 
-	requests, failed int
-	elsewhere        []string
-	lastRun          time.Time // when a start of the function was noted last
-	called           bool      // code calls the function itself, so who started it is not certain
+	requests, failures int
+	elsewhere          []string
+	lastRun, active    time.Time // when a start of the function was noted last, and when it did anything last
+	called             bool      // code calls the function itself, so who started it is not certain
 
 	// What is wrong with it, or was not made good yet.
 	stop  *Stop
-	bad   *badRequest
+	bad   []*badRequest     // requests that failed and that the same one did not make good later, the newest last
 	open  map[callKind]Call // failed calls that no later one of the same kind made good
 	fault *fault
 	// since is when it did well last. What its log says of the time before is over.
 	since time.Time
-	// failing is when it failed last, and again the first thing that it did well after that.
+	// failing is when it failed last, and again the first thing that it did well after that. Both are gone when it does well again.
 	failing, again, fine time.Time
+	// failed is when it failed last, also when that is over. good is the first thing that it did well after that, or the newest when it is
+	// long ago. wait is how long it went on from there until it failed again.
+	failed, good time.Time
+	wait         time.Duration
 
 	log     []line
 	next    time.Time // where the next look at the log begins
@@ -68,13 +77,19 @@ type part struct {
 // callKind is what makes two calls of the same kind.
 type callKind struct{ service, operation, resource string }
 
-// badRequest is a request to an app that got no answer or a 5xx, with what its code did from then on.
+// badRequest is a request to an app that got no answer or a 5xx, with what its code did in that time.
 type badRequest struct {
+	request  string // its method and path
 	status   int
 	noAnswer string
 	from, at time.Time
-	calls    []Call
+	calls    []Call // the failed one that explains it, if there is one
 	log      []line
+}
+
+// covers reports whether what the code wrote at that time can be about this request.
+func (b *badRequest) covers(at time.Time) bool {
+	return !at.Before(b.from.Add(-slack)) && !at.After(b.at.Add(aftermath))
 }
 
 // fault is a failure of the code itself, as its log tells it.
@@ -94,6 +109,9 @@ func (w *Watch) part(node string) *part {
 
 // noteCall takes note of a call that its code made.
 func (p *part) noteCall(c Call) {
+	if c.Gone {
+		return
+	}
 	k := callKind{c.Service, c.Operation, c.Resource}
 	before, open := p.open[k]
 	if c.Failed() {
@@ -101,48 +119,54 @@ func (p *part) noteCall(c Call) {
 			p.open[k] = c
 		}
 		if p.function != "" {
-			p.wentWrong(c.At)
+			p.wentWrong(c.over())
 		}
 		return
 	}
 	if open && !c.At.Before(before.At) {
 		delete(p.open, k)
 	}
-	// A function that calls something runs. A program can look for work and find none for as long as it likes.
-	if c.Items > 0 || p.function != "" {
-		p.wentWell(c.At)
+	if c.Status < 400 && c.Resource != "" { // what it looked for and did not find is there now: many programs make it then
+		maps.DeleteFunc(p.open, func(k callKind, o Call) bool {
+			return k.service == c.Service && k.resource == c.Resource && !c.At.Before(o.At) &&
+				(missing.MatchString(o.ErrorType) || o.Operation == "HeadBucket" && o.Status == 404)
+		})
 	}
+	p.wentWell(c.over())
 }
 
-// requested takes note of a request that ended now.
-func (p *part) requested(status int, ms int64, now time.Time) {
-	began := now.Add(-time.Duration(ms) * time.Millisecond)
+// requestFailed takes note of a request that got no answer or a 5xx.
+func (p *part) requestFailed(b *badRequest) {
 	p.requests++
-	if status == 0 || status >= 500 {
-		p.failed++
-		p.bad = &badRequest{status: status, from: began, at: now}
-		if status == 0 {
-			p.bad.noAnswer = fmt.Sprintf(noAnswerWords, ms)
-		}
-		for _, c := range p.openCalls() {
-			if !c.At.Before(began) {
-				p.bad.calls = append(p.bad.calls, c)
-			}
-		}
-		p.bad.add(p.log)
-		return
+	p.failures++
+	b.add(p.log)
+	p.bad = append(slices.DeleteFunc(p.bad, func(o *badRequest) bool { return o.request == b.request }), b)
+	p.bad = p.bad[max(0, len(p.bad)-badRequests):]
+}
+
+// requestAnswered takes note of a request that the app answered now. It makes good the same one that failed before, and no other: a page
+// can send several at once, of which one fails.
+func (p *part) requestAnswered(request string, status int, began, now time.Time) {
+	p.requests++
+	covered := func(time.Time) bool { return false }
+	if i := slices.IndexFunc(p.bad, func(b *badRequest) bool { return b.request == request }); i >= 0 && status < 400 {
+		covered = p.bad[i].covers
+		p.bad = slices.Delete(p.bad, i, i+1)
 	}
 	// What failed on the way to an answer was dealt with.
-	maps.DeleteFunc(p.open, func(_ callKind, c Call) bool { return !c.At.Before(began) })
-	if status < 400 || p.bad == nil { // a page that is not there says nothing about the request that failed before
-		p.bad = nil
+	maps.DeleteFunc(p.open, func(_ callKind, c Call) bool { return !c.At.Before(began) || covered(c.At) })
+	switch {
+	case status >= 400 && len(p.bad) > 0: // a page that is not there says nothing about a request that failed before
+	case p.fault == nil || !p.fault.at.Before(began.Add(-slack)) || covered(p.fault.at):
 		p.well(now)
+	default:
+		p.wentWell(now)
 	}
 }
 
 func (b *badRequest) add(log []line) {
 	for _, l := range log {
-		if !l.at.Before(b.from.Add(-slack)) && len(b.log) < faultLines {
+		if b.covers(l.at) && len(b.log) < faultLines {
 			b.log = append(b.log, l)
 		}
 	}
@@ -151,8 +175,8 @@ func (b *badRequest) add(log []line) {
 // wrote takes note of new lines of its log, and of when the look at it began.
 func (p *part) wrote(fresh []line, looked time.Time) {
 	if len(fresh) > 0 {
-		if p.bad != nil {
-			p.bad.add(fresh)
+		for _, b := range p.bad {
+			b.add(fresh)
 		}
 		from, known := len(p.log), p.fault
 		p.log = append(p.log, fresh...)
@@ -179,7 +203,10 @@ func (p *part) wrote(fresh []line, looked time.Time) {
 		}
 		p.log = slices.Clone(p.log[max(0, len(p.log)-keepLines):])
 	}
-	if !p.again.IsZero() && !looked.Before(p.again.Add(settle)) {
+	if p.stop != nil && p.stop.At.Before(looked) { // it did not go on after that
+		looked = p.stop.At
+	}
+	if !p.again.IsZero() && !looked.Before(p.again.Add(p.wait+settle)) {
 		p.well(p.again)
 	}
 }
@@ -187,6 +214,14 @@ func (p *part) wrote(fresh []line, looked time.Time) {
 func (p *part) wentWrong(at time.Time) {
 	if at.After(p.failing) {
 		p.failing = at
+	}
+	if at.After(p.failed) {
+		if p.good.After(p.failed) {
+			if p.wait = at.Sub(p.good); p.wait < 0 || p.wait > comesBack {
+				p.wait = 0
+			}
+		}
+		p.failed = at
 	}
 	if p.again.Before(p.failing.Add(slack)) {
 		p.again = time.Time{}
@@ -201,6 +236,9 @@ func (p *part) wentWell(at time.Time) {
 	if !p.failing.IsZero() && !at.Before(p.failing.Add(slack)) && (p.again.IsZero() || at.Before(p.again)) {
 		p.again = at
 	}
+	if !at.Before(p.failed.Add(slack)) && (!p.good.After(p.failed) || at.Before(p.good) || at.Sub(p.failed) > comesBack) {
+		p.good = at
+	}
 }
 
 // well: it did well at that time, so what was wrong before is over. A call of a program that failed is not: another one of the same kind
@@ -209,6 +247,29 @@ func (p *part) well(at time.Time) {
 	p.since, p.fault, p.failing, p.again = at, nil, time.Time{}, time.Time{}
 	if p.function != "" {
 		maps.DeleteFunc(p.open, func(_ callKind, c Call) bool { return c.At.Before(at) })
+	}
+}
+
+// passed: a test went through the code on its passed steps, so what was wrong with that before is over. This says nothing of a service that
+// the test did not come to, nor of a program that has ended.
+func (w *Watch) passed(t TestState) {
+	on := map[string]bool{}
+	for _, s := range t.Steps {
+		if s.State == StepPassed {
+			on[s.From], on[s.To] = true, true
+		}
+	}
+	for node := range on {
+		p := w.parts[node]
+		if p == nil || !w.linked[node] || p.stop != nil {
+			continue
+		}
+		p.bad = nil
+		p.well(time.Now())
+		maps.DeleteFunc(p.open, func(_ callKind, c Call) bool {
+			cause := Diagnose(Facts{Node: node, Name: w.nameOf, Calls: []Call{c}})
+			return cause == nil || on[cause.NodeID]
+		})
 	}
 }
 
@@ -221,34 +282,53 @@ func (p *part) openCalls() []Call {
 // judge says what is wrong with a part now, or nil.
 func (w *Watch) judge(p *part) *Problem {
 	f := Facts{Node: p.node, Name: w.nameOf}
-	switch {
-	case p.stop != nil:
-		f.Stop, f.At, f.Log = p.stop, p.stop.At, texts(p.log)
-	case p.bad != nil:
-		f.Status, f.NoAnswer, f.At, f.Calls, f.Log = p.bad.status, p.bad.noAnswer, p.bad.at, p.bad.calls, texts(p.bad.log)
-	default:
-		f.Calls = p.openCalls()
-		if p.fault == nil && len(f.Calls) == 0 {
-			return nil // a line that is merely marked as an error is no failure: many programs log what they deal with
-		}
-		if n := len(f.Calls); n > 0 {
-			f.At = f.Calls[n-1].At
-			for _, l := range p.log {
-				if !l.at.Before(f.At.Add(-slack)) {
-					f.Log = append(f.Log, l.text)
-				}
+	written := func(t time.Time) (out []string) { // since then
+		for _, l := range p.log {
+			if !l.at.Before(t) {
+				out = append(out, l.text)
 			}
 		}
-		if p.fault != nil && (len(f.Calls) == 0 || len(f.Log) == 0) {
-			f.At, f.Log = p.fault.at, p.fault.log
+		return out
+	}
+	// Of what went wrong at different times the newest counts. What goes wrong soon after a request or a call failed is about that one.
+	var fault, call, request time.Time
+	calls := p.openCalls()
+	if p.fault != nil {
+		fault = p.fault.at
+	}
+	if n := len(calls); n > 0 {
+		call = calls[n-1].over()
+	}
+	if n := len(p.bad); n > 0 {
+		request = p.bad[n-1].at
+	}
+	newest := func(t time.Time, others ...time.Time) bool {
+		return !t.IsZero() && !slices.ContainsFunc(others, func(o time.Time) bool { return o.After(t.Add(aftermath)) })
+	}
+	switch {
+	case p.stop != nil:
+		f.Stop, f.At, f.Log = p.stop, p.stop.At, written(p.since.Add(1))
+	case newest(request, call, fault):
+		b := p.bad[len(p.bad)-1]
+		f.Status, f.NoAnswer, f.At, f.Calls, f.Log = b.status, b.noAnswer, b.at, b.calls, texts(b.log)
+	case newest(call, fault):
+		f.Calls, f.At, f.Log = calls, call, written(calls[len(calls)-1].At.Add(-slack))
+		if p.fault != nil && len(f.Log) == 0 {
+			f.Log = p.fault.log
 		}
+	case p.fault != nil:
+		f.At, f.Log = p.fault.at, p.fault.log
+	default:
+		return nil // a line that is merely marked as an error is no failure: many programs log what they deal with
 	}
 	found := Diagnose(f)
-	if old := p.problem; found != nil && old != nil && found.NodeID == old.NodeID && found.Kind == old.Kind && found.Says == old.Says {
-		if len(found.Log) <= len(old.Log) {
-			return old
-		}
-		found.At = old.At
+	if found != nil && p.stop != nil && found.Detail == "" { // what it wrote before does not say why, and can be read all the same
+		found.Log = Tail(texts(p.log))
+	}
+	// It says when that was seen last. Once a second is enough for that.
+	if old := p.problem; found != nil && old != nil && found.NodeID == old.NodeID && found.Kind == old.Kind && found.Says == old.Says &&
+		found.At.Sub(old.At).Abs() < settle && len(found.Log) <= len(old.Log) {
+		return old
 	}
 	return found
 }
@@ -261,7 +341,14 @@ func (w *Watch) ran(p *part, at time.Time) {
 		}
 		return
 	}
-	if p.function == "" || at.Before(p.lastRun.Add(startGap)) {
+	if p.function == "" {
+		return
+	}
+	goesOn := at.Before(p.lastRun.Add(startGap)) || at.Before(p.active.Add(pause))
+	if at.After(p.active) {
+		p.active = at
+	}
+	if goesOn {
 		return
 	}
 	p.lastRun = at
@@ -280,7 +367,7 @@ func (w *Watch) states() map[string]PartState {
 		p := w.parts[node]
 		p.problem = w.judge(p)
 		if p.requests > 0 || len(p.elsewhere) > 0 {
-			out[node] = PartState{NodeID: node, Requests: p.requests, Failed: p.failed, Elsewhere: slices.Clone(p.elsewhere)}
+			out[node] = PartState{NodeID: node, Requests: p.requests, Failed: p.failures, Elsewhere: slices.Clone(p.elsewhere)}
 		}
 	}
 	for _, node := range nodes {

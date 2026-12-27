@@ -3,6 +3,7 @@ package traffic
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -162,7 +163,8 @@ func (w *Watch) Record(c Call) {
 }
 
 // light puts a call on the arrow between the two parts, or notes that there is none. Only traffic counts: a poll that found nothing and a
-// call that only looked around are none, but they can show that what failed before works again.
+// call that only looked around are none, but they can show that what failed before works again. A call that the code gave up is traffic, and
+// neither good nor bad.
 func (w *Watch) light(p *part, c Call) {
 	isTraffic := c.Items > 0 || c.Failed()
 	a, ok := w.arrowOf(c)
@@ -177,7 +179,11 @@ func (w *Watch) light(p *part, c Call) {
 	case isTraffic:
 		m := Move{From: a.from, To: a.to, Calls: 1, Items: c.Items}
 		last := c.Operation
-		if c.Failed() {
+		switch {
+		case c.Gone:
+			m.Items = 0
+			last += ": " + c.ErrorText
+		case c.Failed():
 			m.Failed, m.Items = 1, 0
 			last += ": " + cmp.Or(c.ErrorType, map[bool]string{true: "no answer", false: statusWords(c.Status)}[c.Status == 0])
 		}
@@ -200,17 +206,35 @@ func (w *Watch) arrowOf(c Call) (arrow, bool) {
 	return a, w.drawn[a]
 }
 
-// Request takes note of a request that came to an app over its link on this computer. status 0 means that there was no answer.
-func (w *Watch) Request(node string, status int, ms int64) {
+// Request takes note of a request that came to an app over its link on this computer. request is its method and path. status 0 means that
+// there was no answer.
+func (w *Watch) Request(node, request string, status int, ms int64) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
 		return
 	}
-	p := w.part(node)
-	p.requested(status, ms, time.Now())
+	p, now := w.part(node), time.Now()
+	began := now.Add(-time.Duration(ms) * time.Millisecond)
 	if status == 0 || status >= 500 {
+		r := &badRequest{request: request, status: status, from: began, at: now}
+		if status == 0 {
+			r.noAnswer = fmt.Sprintf(noAnswerWords, ms)
+		}
+		// Among all calls, also those that another request seems to have dealt with: which of two that overlap made one is not known.
+		var calls []Call
+		for _, c := range w.calls[max(0, len(w.calls)-keepCalls):] {
+			if c.From == node && !c.At.Before(began) {
+				calls = append(calls, c)
+			}
+		}
+		if c := failing(calls); c != nil {
+			r.calls = []Call{*c}
+		}
+		p.requestFailed(r)
 		w.kick(p)
+	} else {
+		p.requestAnswered(request, status, began, now)
 	}
 	w.changed()
 }
@@ -226,7 +250,11 @@ func (w *Watch) CallsSince(t time.Time) []Call {
 	defer w.mu.Unlock()
 	var out []Call
 	for _, c := range w.calls[max(0, len(w.calls)-keepCalls):] {
-		if !c.At.Before(t) {
+		at := c.At
+		if c.Reads && c.Items > 0 {
+			at = c.over()
+		}
+		if !at.Before(t) {
 			out = append(out, c)
 		}
 	}
