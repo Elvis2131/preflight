@@ -547,9 +547,7 @@ func TestFunctions_ACancelledQuestionLeavesNothing(t *testing.T) {
 	s, e, _, _ := functionStage(t, url)
 	ctx, cancel := context.WithCancel(context.Background())
 	wait := s.Prepare(ctx, e)
-	for i := 0; i < 1000 && l.count("POST functions/ask/invocations") == 0; i++ {
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitFor(t, func() bool { return l.count("POST functions/ask/invocations") > 0 })
 	cancel()
 	done := make(chan struct{})
 	go func() { wait(); close(done) }()
@@ -559,6 +557,53 @@ func TestFunctions_ACancelledQuestionLeavesNothing(t *testing.T) {
 		t.Fatal("it goes on asking")
 	}
 	l.nothingLeft()
+}
+
+// waitFor waits until something is so.
+func waitFor(t *testing.T, so func() bool) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); !so(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Error("it did not happen")
+			return
+		}
+	}
+}
+
+// A person who cancels while the server is being asked reads nothing about the server, and nothing is started after that.
+func TestFunctions_CancelledWhileTheServerIsAsked(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		answers map[string]string
+		asked   int
+	}{
+		{name: "the first time", answers: map[string]string{"sha256:writer": "hang", "sha256:alert": "hang"}, asked: 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l, url := newLocalLambda(t, c.answers)
+			s, e, rt, live := functionStage(t, url)
+			ctx, cancel := context.WithCancel(context.Background())
+			go func() {
+				waitFor(t, func() bool { return l.count("POST functions/ask/invocations") == c.asked })
+				cancel()
+			}()
+			emit, evs := collect()
+			stop, err := s.Run(ctx, e, emit)
+			if !errors.Is(err, context.Canceled) || stop != nil || *live != nil {
+				t.Errorf("the build went on: %v", err)
+			}
+			if got := say(*evs, locallab.PhaseNotice); got != nil {
+				t.Errorf("the person reads %q", got)
+			}
+			if got := say(*evs, locallab.PhaseAppLog); slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, "your Floci server answered") }) {
+				t.Errorf("the person reads %q", got)
+			}
+			if len(rt.calls) > 0 {
+				t.Errorf("docker was asked for %v", rt.calls)
+			}
+			l.nothingLeft()
+		})
+	}
 }
 
 // A function that runs takes the messages of its queue, also those that are meant for one that does not.

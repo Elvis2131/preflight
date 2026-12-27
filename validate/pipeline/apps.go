@@ -242,6 +242,9 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 		emit(locallab.Event{Phase: locallab.PhaseAppStarting, Step: locallab.StepConnect, Message: "Asking your Floci server whether it can run functions"})
 	}
 	<-a.early.asked
+	if err := ctx.Err(); err != nil {
+		return nil, err // a question that the person cut off says nothing about the server
+	}
 	fns := a.functions(env, a.early.answers)
 	a.sayAnswers(fns, emit)
 	asFunctions := map[string][]string{}
