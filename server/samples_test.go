@@ -76,11 +76,15 @@ func TestSamples_AreHeldToTheRules(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "outside")
 	write(t, filepath.Join(outside, "Dockerfile"), "FROM scratch\n")
 	const mapped = `"POSITIONS_TABLE"`
-	for name, c := range map[string]struct {
+	type wrong struct {
 		old, new string
 		says     string
 		also     func(t *testing.T, dir string)
-	}{
+	}
+	withTests := func(tests, says string) wrong {
+		return wrong{goodSample, strings.TrimSuffix(goodSample, "}") + `, "tests": [` + tests + `]}`, says, nil}
+	}
+	for name, c := range map[string]wrong{
 		"a path out of the folder":         {`"position-writer/Dockerfile"`, `"../orders-api/Dockerfile"`, "must stay inside the source root", nil},
 		"an absolute path":                 {`"position-writer/Dockerfile"`, `"/etc/hosts"`, "must be relative", nil},
 		"a context out of the folder":      {`"context": "."`, `"context": ".."`, "must stay inside the source root", nil},
@@ -103,6 +107,12 @@ func TestSamples_AreHeldToTheRules(t *testing.T) {
 		"something after the end":          {goodSample, goodSample + "{}", "after the end", nil},
 		"no JSON":                          {goodSample, "name: x", "invalid character", nil},
 		"a file that is too big":           {goodSample, goodSample + strings.Repeat(" ", 64<<10), "at most 64 KB", nil},
+		"a test without a journey":         withTests(`{"send": {"messages": ["x"]}}`, "path must be there"),
+		"a test that sends nothing":        withTests(`{"path": "a", "send": {"topic": "t"}}`, "a method and a path, or messages"),
+		"a test that sends both":           withTests(`{"path": "a", "send": {"method": "GET", "path": "/", "messages": ["x"]}}`, "a method and a path, or messages"),
+		"two tests of one journey":         withTests(`{"path": "a", "send": {"messages": ["x"]}}, {"path": "a", "send": {"messages": ["x"]}}`, "a is there twice"),
+		"a test with too many messages":    withTests(`{"path": "a", "send": {"messages": ["x"`+strings.Repeat(`,"x"`, 20)+`]}}`, "at most 20 messages"),
+		"a field of a test nobody knows":   withTests(`{"path": "a", "send": {"message": "x"}}`, "unknown field"),
 	} {
 		dir := sampleDir(t)
 		for _, part := range []string{"position-writer", "fleet-services"} {

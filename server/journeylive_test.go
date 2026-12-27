@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -256,5 +257,78 @@ func TestLiveJourneys_UnknownJourneyAndNoRunner(t *testing.T) {
 	_, err = store.RunLiveJourneys(context.Background(), "s", server.LiveJourneysRequest{VersionNumber: v, Journeys: []server.LiveJourneyAsk{{ID: "checkout", Request: server.LiveSend{Method: "GET", Path: "/", Port: 80}}}})
 	if !asAPIError(err, &apiErr) || apiErr.Code != "runner_unavailable" {
 		t.Errorf("no runner: %v", err)
+	}
+}
+
+// What the runner says about the whole test goes through as it is, into the answer and into the record. A hop that the test did not
+// get to is not compared, whatever the design says about it.
+func TestLiveJourneys_HowItEndedIsPassedOnAndKept(t *testing.T) {
+	store := codePrivacyStore(t)
+	v := assessedSample(t, store)
+	at := time.Now().UTC().Truncate(time.Second)
+	culprit := server.LiveProblem{NodeID: "aws_lambda_function.api", Kind: "error", Says: "Orders API failed: KeyError: 'item'", Detail: "KeyError: 'item'", Log: []string{"KeyError: 'item'"}, At: at}
+	var asked map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&asked)
+		_ = json.NewEncoder(w).Encode(map[string]any{"results": []any{map[string]any{"journeyId": "checkout", "requestSent": true, "startedAt": at, "provenance": functionalProv(),
+			"outcome": "stopped", "says": culprit.Says, "culprit": culprit,
+			"hops": []server.LiveHop{{From: "aws_lambda_function.api", To: "aws_sqs_queue.orders", Status: "failed", Reason: "r", NotReached: true}}}}})
+	}))
+	defer srv.Close()
+	store.AttachRunner(srv.URL)
+	send := server.LiveSend{Messages: []string{"a", "b"}, Topic: "t", Source: "me"}
+	rep, err := store.RunLiveJourneys(context.Background(), "s", server.LiveJourneysRequest{VersionNumber: v, Journeys: []server.LiveJourneyAsk{{ID: "checkout", Request: send}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := asked["journeys"].([]any)[0].(map[string]any)["request"].(map[string]any); len(got["messages"].([]any)) != 2 || got["topic"] != "t" || got["source"] != "me" {
+		t.Errorf("the runner was given %v", got)
+	}
+	var kept server.LiveJourney
+	if err := json.Unmarshal(store.LocalRecords("s", "journey")[0].Payload, &kept); err != nil {
+		t.Fatal(err)
+	}
+	for what, j := range map[string]server.LiveJourney{"the answer": rep.Journeys[0], "the record": kept} {
+		if j.Outcome != "stopped" || j.Says != culprit.Says || j.Culprit == nil || !reflect.DeepEqual(*j.Culprit, culprit) || j.Request == nil || !reflect.DeepEqual(*j.Request, send) {
+			t.Errorf("%s: %+v", what, j)
+		}
+		if h := j.Hops[0]; h.Verdict != server.CompareNotCompared || h.Explanation != "The test did not get this far, so there is nothing to compare." || j.Mismatches != 0 {
+			t.Errorf("%s compares a hop that was not reached: %+v", what, h)
+		}
+	}
+}
+
+func TestLiveJourneys_TooMuchIsRefusedBeforeTheRunnerIsAsked_AndItsErrorIsInItsOwnWords(t *testing.T) {
+	store := codePrivacyStore(t)
+	v := assessedSample(t, store)
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"error": "The local environment is not ready yet."}`))
+	}))
+	defer srv.Close()
+	store.AttachRunner(srv.URL)
+	run := func(send server.LiveSend) *server.APIError {
+		t.Helper()
+		_, err := store.RunLiveJourneys(context.Background(), "s", server.LiveJourneysRequest{VersionNumber: v, Journeys: []server.LiveJourneyAsk{{ID: "checkout", Request: send}}})
+		var apiErr *server.APIError
+		if !asAPIError(err, &apiErr) {
+			t.Fatalf("err = %v", err)
+		}
+		return apiErr
+	}
+	long := strings.Repeat("x", 64<<10+1)
+	for what, send := range map[string]server.LiveSend{"a body": {Method: "POST", Path: "/", Body: long}, "a message": {Messages: []string{"a", long}},
+		"many messages": {Messages: make([]string, 21)}, "a topic": {Messages: []string{"a"}, Topic: long}, "a source": {Messages: []string{"a"}, Source: long}, "a path": {Method: "GET", Path: "/" + long}} {
+		if e := run(send); e.Status != http.StatusBadRequest || !strings.HasPrefix(e.Message, "Checkout cannot be sent: ") {
+			t.Errorf("%s: %+v", what, e)
+		}
+	}
+	if calls != 0 {
+		t.Errorf("the runner was asked %d times", calls)
+	}
+	if e := run(server.LiveSend{Method: "GET", Path: "/"}); e.Code != "journeys_not_run" || e.Message != "The local environment is not ready yet." {
+		t.Errorf("the error of the runner: %+v", e)
 	}
 }

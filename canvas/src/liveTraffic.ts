@@ -57,6 +57,8 @@ export interface TestOffer {
   why_not?: string;
   // topic_label names what `topic` is for this part ("MQTT topic", "Object key", "Detail type"), or is absent when it has none.
   topic_label?: string;
+  // What a person has to know or do before, in one sentence. Shown beside the offer.
+  note?: string;
   send: TestSend;
   // "last": what was sent the last time. "sample": what the sample code comes with. "default": a plain guess, to be looked at first.
   from: "last" | "sample" | "default";

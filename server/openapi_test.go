@@ -109,7 +109,7 @@ func TestOpenAPISpec_DescribesDerivingAndTheCatalogue(t *testing.T) {
 	}
 	for path, operations := range at("paths") {
 		for method := range operations.(map[string]any) {
-			if path == "/healthz" || path == "/samples" || strings.HasPrefix(path, "/catalog/") {
+			if path == "/healthz" || path == "/samples" || path == "/sessions/{id}/local/traffic" || strings.HasPrefix(path, "/catalog/") {
 				continue // nothing stored is read
 			}
 			for status, code := range map[string]string{"500": "storage_failed", "503": "storage_busy"} {
@@ -119,6 +119,15 @@ func TestOpenAPISpec_DescribesDerivingAndTheCatalogue(t *testing.T) {
 				}
 			}
 		}
+	}
+	const live = "/sessions/{id}/journeys/live"
+	offers := body(live, "get", "responses", "200")
+	has("an offer", offers["properties"].(map[string]any)["offers"].(map[string]any), "id", "name", "path", "kind", "node_id", "why_not", "topic_label", "note", "send", "from")
+	asked := body(live, "post", "requestBody")["properties"].(map[string]any)["journeys"].(map[string]any)["items"].(map[string]any)
+	has("what a test sends", asked["properties"].(map[string]any)["request"].(map[string]any), "method", "path", "body", "port", "messages", "topic", "source")
+	has("how a test ended", body(live, "post", "responses", "200")["properties"].(map[string]any)["journeys"].(map[string]any), "hops", "outcome", "says", "culprit", "request")
+	if at("paths", "/sessions/{id}/local/traffic", "get", "responses", "200", "content")["text/event-stream"] == nil {
+		t.Error("the traffic is not described as a stream of events")
 	}
 	has("a service", body("/catalog/services", "get", "responses", "200"), "resource_type", "coverage", "connections_reviewed", "settings", "also_called", "searched_as", "availability")
 	has("the counts", body("/catalog/coverage", "get", "responses", "200"), "cloud", "listed", "reviewed", "simulated")
@@ -145,6 +154,7 @@ func TestOpenAPISpec_DescribesDerivingAndTheCatalogue(t *testing.T) {
 	fits("the derive answer", derived, deriveOK(t, req, acceptedRisks{"s": {acceptedAs(t, req.Canvas, "amber")}}))
 	cat := serviceCatalogue(t, func([]core.CatalogueService) {})
 	fits("the catalogue", body("/catalog/services", "get", "responses", "200"), server.ListServiceCatalog(allMappings(t), cat))
+	fits("an offer", offers, server.TestOffers{Offers: []server.TestOffer{{ID: "a", Name: "A", Path: []string{"internet", "b"}, Kind: "message", NodeID: "b", Send: server.LiveSend{Messages: []string{"{}"}}, From: "sample"}}})
 	fits("the counts", body("/catalog/coverage", "get", "responses", "200"), server.CatalogCoverage(allMappings(t), cat))
 }
 
