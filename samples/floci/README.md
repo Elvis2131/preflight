@@ -18,15 +18,18 @@ makes that harder. It does not rule it out.
 
 | What | Why |
 |---|---|
-| Floci has no Docker socket. A filter passes on only the calls that Floci needs | It cannot build images, or change Docker itself |
+| Floci has no Docker socket. A filter passes on the calls that running a function takes, and no others | It cannot build images, make networks or change Docker itself |
 | No folder of your computer can be put into a container | That is the easiest way from a container to your files |
 | The filter is on a network of its own, with only Floci on it | A function cannot talk to it |
 | The ports are open to your computer only | Whoever reaches port 4566 can start containers |
-| EC2, ECS, EKS and RDS answer and start nothing. CodeBuild and Batch are off | Fewer programs that start containers |
-| Versions are fixed by their digest | You get what was tried |
+| Only functions and caches start containers. The other services that would do so answer and have nothing behind the answer (EC2, ECS, EKS, RDS, OpenSearch, Athena and more), or are off (CodeBuild, Batch, SageMaker and more) | Some of them open a port to your whole network or ask for full rights. An Athena query succeeds here with an empty result |
+| The versions of the three programs in this file are fixed by their digest | You get what was tried |
 
-What is left: a program on your computer that calls port 4566 can run any image, and through Floci it can look into the other
-containers you have. The filter cannot refuse a container that asks for full rights. So do not open the ports to your network, and
-stop it when you do not need it.
+What is left: whatever can call port 4566 can run any image, and through Floci it can look into the other containers you have. That is
+every program on your computer, the code of every function, and a web page that is open in your browser: Floci asks for no password.
+The filter cannot refuse a container that asks for full rights. So do not open the ports to your network, and stop it when you do not
+need it.
 
-With Docker Engine on Linux, set `DOCKER_FILTER_USER` to `65534:<id of the group docker>`.
+With Docker Engine on Linux, set `DOCKER_FILTER_USER` to `65534:<id of the group docker>`. If you also link code that runs as a
+container, as the fleet tracking sample does, add `172.17.0.1:4566:4566`, the address of Docker's bridge, to the ports of `floci`.
+Every container on your computer can then call it.

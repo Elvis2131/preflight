@@ -4,8 +4,8 @@
 name: preflight-floci
 
 services:
-  # Floci never gets the Docker socket. This passes on only the calls that Floci makes to run containers. It cannot be
-  # reached from your computer or by a function: only Floci is on its network.
+  # Floci never gets the Docker socket. This passes on the calls that Floci makes to run a function, and no others. It cannot
+  # be reached from your computer or by a function: only Floci is on its network.
   docker-filter:
     image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
     container_name: floci-docker-filter
@@ -20,10 +20,10 @@ services:
       - -listenip=0.0.0.0
       - -allowfrom=floci
       - -allowHEAD=/_ping
-      - -allowGET=(/v1\.[0-9]+)?/(_ping|version|info|events|images/json|images/.+/json|containers/json|containers/[^/]+/(json|logs|archive|stats)|exec/[^/]+/json|networks|networks/[^/]+|volumes|volumes/[^/]+)
-      - -allowPOST=(/v1\.[0-9]+)?/(images/create|containers/create|containers/[^/]+/(start|stop|kill|restart|wait|attach|exec|rename)|exec/[^/]+/(start|resize)|networks/create|networks/[^/]+/(connect|disconnect)|volumes/create)
+      - -allowGET=(/v1\.[0-9]+)?/(_ping|info|images/.+/json|containers/json|containers/[^/]+/(json|logs|archive)|exec/[^/]+/json|volumes|volumes/[^/]+)
+      - -allowPOST=(/v1\.[0-9]+)?/(images/create|containers/create|containers/[^/]+/(start|stop|wait|exec)|exec/[^/]+/start|networks/[^/]+/(connect|disconnect)|volumes/create)
       - -allowPUT=(/v1\.[0-9]+)?/containers/[^/]+/archive
-      - -allowDELETE=(/v1\.[0-9]+)?/(containers|networks|volumes)/[^/]+
+      - -allowDELETE=(/v1\.[0-9]+)?/(containers|volumes)/[^/]+
       # No folder of your computer can be put into a container.
       - -allowbindmountfrom=/none
     volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
@@ -42,15 +42,34 @@ services:
       FLOCI_SERVICES_DOCKER_NETWORK: floci
       FLOCI_SERVICES_LAMBDA_DOCKER_NETWORK: floci
       FLOCI_SERVICES_LAMBDA_DOCKER_HOST_OVERRIDE: floci
-      # These answer as AWS does and start no containers. That is faster, and Kubernetes would need full rights on your computer.
+      # Only functions and caches start containers. These services would too, some with a port that is open to your network or with
+      # full rights on your computer. Here they answer as AWS does, with nothing behind the answer.
+      FLOCI_SERVICES_AMAZONMQ_MOCK: "true"
+      FLOCI_SERVICES_ATHENA_MOCK: "true"
+      FLOCI_SERVICES_DOCDB_MOCK: "true"
       FLOCI_SERVICES_EC2_MOCK: "true"
       FLOCI_SERVICES_ECS_MOCK: "true"
       FLOCI_SERVICES_EKS_MOCK: "true"
+      FLOCI_SERVICES_KINESIS_ANALYTICS_MOCK: "true"
+      FLOCI_SERVICES_MEMORYDB_MOCK: "true"
+      FLOCI_SERVICES_MSK_MOCK: "true"
+      FLOCI_SERVICES_MWAA_MOCK: "true"
+      FLOCI_SERVICES_OPENSEARCH_MOCK: "true"
       FLOCI_SERVICES_RDS_MOCK: "true"
-      # These run whatever a caller sends. Preflight does not use them.
-      FLOCI_SERVICES_CODEBUILD_ENABLED: "false"
+      FLOCI_SERVICES_TIMESTREAM_INFLUXDB_MOCK: "true"
+      # These cannot do that, so they are off. Preflight does not use them.
+      FLOCI_SERVICES_APPSYNC_ENABLED: "false"
       FLOCI_SERVICES_BATCH_ENABLED: "false"
+      FLOCI_SERVICES_CODEARTIFACT_ENABLED: "false"
+      FLOCI_SERVICES_CODEBUILD_ENABLED: "false"
+      FLOCI_SERVICES_ECR_ENABLED: "false"
+      FLOCI_SERVICES_NEPTUNE_ENABLED: "false"
+      FLOCI_SERVICES_REDSHIFT_ENABLED: "false"
+      FLOCI_SERVICES_SAGEMAKER_ENABLED: "false"
       FLOCI_SERVICES_UI_ENABLED: "false"
+      FLOCI_SERVICES_VERIFIEDPERMISSIONS_ENABLED: "false"
+      # The query engine that a few services share. With an address, Floci starts none, and nothing listens at this one.
+      FLOCI_SERVICES_DUCK_URL: http://localhost:9
     # Your computer only. Whoever reaches this port can start containers on it.
     ports: ["127.0.0.1:4566:4566"]
     networks: [docker, aws]
