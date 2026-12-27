@@ -70,8 +70,8 @@ minutes again and take the rest from the table. Commands from before that are no
   a while for positions that arrive late. Here a late position is left out of the trip.
 - **Floci 2.2.0 does not bring commands to the vehicles.** A message that is published through the API of IoT Core reaches the
   rules, but not the vehicles that listen over MQTT. So the vehicles' program reads the commands from the stream and hands them
-  over itself (`vehicles/floci.py`). The command sender is the one for AWS and knows nothing of this. The vehicle also has to be
-  connected at that moment; on AWS IoT Core keeps the command for a while.
+  over itself (`vehicles/floci.py`), also after a vehicle had no signal, as IoT Core does. The command sender is the one for AWS
+  and knows nothing of this.
 - **The vehicles use MQTT over WebSocket on Floci's own port, without a certificate.** On AWS they need one.
 - **The rules of IoT Core and of the event bus pass everything on.** The drawing does not say what they select. So commands and
   answers come through the stream as well, the queue for failed telemetry gets a copy of every message, and the alert handler sees
@@ -106,7 +106,8 @@ source mapping"
   keep a record of who sent which.
 - **Vehicles.** One certificate for each vehicle, a policy that lets it use only its own topics, and its name as the client id, so
   that its session lasts while it has no signal. The function trusts IoT Core that a vehicle speaks for itself.
-- **Rules.** Let the first rule select positions and answers, and send only messages that failed to the queue for failed telemetry.
+- **Rules.** Let the rule for the stream select only the topics under `fleet/`, and send only messages that failed to the queue for
+  failed telemetry.
 - **Tables.** They have one key, `id`, so `/trips`, `/alerts` and the start of `trips` read a whole table. Use the vehicle as the
   partition key and the time as the sort key, and let old items expire.
 - **Trips.** Move `driving.py` into a Flink application. One speed limit for all roads (`SPEED_LIMIT_KMH`, 80) is a placeholder too.
