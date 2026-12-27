@@ -2,10 +2,10 @@ package traffic
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -54,9 +54,11 @@ type Facts struct {
 // has ended answers nothing, a service that fails makes the code that calls it fail, and only then is it the code itself.
 func Diagnose(f Facts) *Problem {
 	name := f.Name(f.Node)
-	line, wrote := ErrorLine(f.Log)
+	f.Log = rows(f.Log)
+	at, line, _ := errorIn(f.Log)
+	wrote := line != ""
 	p := func(node string, kind Kind, says, detail string) *Problem {
-		out := &Problem{NodeID: node, Kind: kind, Says: says, Detail: detail, Log: tail(f.Log), At: f.At}
+		out := &Problem{NodeID: node, Kind: kind, Says: says, Detail: detail, Log: around(f.Log, at), At: f.At}
 		if node != f.Node {
 			out.SeenBy = f.Node
 		}
@@ -115,14 +117,20 @@ func failing(calls []Call) *Call {
 	return nil
 }
 
-// Expected reports whether a refusal is a normal answer that programs count on: a condition that does not hold, or a look at whether
-// something is there.
+// Expected reports whether a refusal is a normal answer that programs count on: a condition that does not hold, a look at whether
+// something is there, or making something that is there already.
 func (c Call) Expected() bool {
 	switch c.ErrorType {
 	case "ConditionalCheckFailedException", "NoSuchKey", "NotModified":
 		return true
+	// "You attempted to recreate an existing table." (Amazon DynamoDB API Reference, API_CreateTable.html) "The bucket you tried to
+	// create already exists, and you own it." (Amazon S3 API Reference, API_CreateBucket.html; both fetched 2026-12-27)
+	case "ResourceInUseException":
+		return c.Service == "dynamodb" && c.Operation == "CreateTable"
+	case "BucketAlreadyOwnedByYou":
+		return c.Operation == "CreateBucket"
 	}
-	return c.Service == "s3" && c.Status == 404 && (c.Operation == "HeadObject" || c.Operation == "GetObject")
+	return c.Service == "s3" && c.Status == 404 && c.ErrorType != "NoSuchBucket" && (c.Operation == "HeadObject" || c.Operation == "GetObject")
 }
 
 // throttled: AWS gives these with status 400 too, and they say something about the service and not about the request.
@@ -132,59 +140,138 @@ func (c Call) throttled() bool {
 
 func statusWords(status int) string { return fmt.Sprintf("status %d", status) }
 
-const logTail = 40
-
-func tail(log []string) []string {
-	if len(log) > logTail {
-		log = log[len(log)-logTail:]
-	}
-	return slices.Clone(log)
-}
-
-var (
-	// "KeyError: 'lat'", "botocore.exceptions.ClientError: An error ...", "TypeError: x is not a function"
-	namedError = regexp.MustCompile(`^(?:\[ERROR\]\s+)?(?:Uncaught\s+|Caused by:\s+|Exception in thread "[^"]*"\s+)?((?:[A-Za-z_$][\w$]*\.)*[A-Za-z_$][\w$]*(?:Error|Exception|Exit|Interrupt|Fault)\b(?::.*)?)$`)
-	goPanic    = regexp.MustCompile(`^(?:panic|fatal error): .+`)
-	levelError = regexp.MustCompile(`(?i)(?:^|[\s\[|"=])(?:error|fatal|critical)(?:$|[\s\]|":,=])`)
-	stamp      = regexp.MustCompile(`^\[?\d{4}-\d\d-\d\d[T ][\d:.,]+(?:Z|[+-]\d\d:?\d\d)?\]?\s+`)
+const (
+	logTail  = 40 // lines that go with a problem
+	afterErr = 30 // of them, at most so many after the error: a stack trace stands below it
 )
 
-// ErrorLine finds the line of a log that says best what went wrong: the newest error with a name, or else the newest line that a program
-// marked as an error. It reads the text as it is and claims no more than that the line is there.
-func ErrorLine(log []string) (string, bool) {
-	marked := ""
-	for _, raw := range slices.Backward(log) {
-		line := strings.TrimSpace(stamp.ReplaceAllString(strings.TrimSpace(raw), ""))
-		if said := lambdaJSON(line); said != "" {
-			return said, true
-		}
-		if m := namedError.FindStringSubmatch(line); m != nil {
-			return clip(m[1]), true
-		}
-		if goPanic.MatchString(line) {
-			return clip(line), true
-		}
-		if marked == "" && levelError.MatchString(line) {
-			marked = clip(line)
-		}
+// around is the end of a log, or the stretch with the error (at) when much was written after it.
+func around(log []string, at int) []string {
+	end := len(log)
+	if at >= 0 {
+		end = min(end, at+1+afterErr)
 	}
-	return marked, marked != ""
+	return slices.Clone(log[max(0, end-logTail):end])
 }
 
-// lambdaJSON reads the error of a function as its runtime writes it: {"errorType": "...", "errorMessage": "..."}, alone or at the end of
-// a line.
-func lambdaJSON(line string) string {
-	at := strings.Index(line, `{"errorType"`)
-	if at < 0 {
-		if at = strings.Index(line, `{"errorMessage"`); at < 0 {
-			return ""
+// rows are the lines of a log of which one entry can hold several: a stack trace often comes as one. Between its lines is a newline or,
+// from the runtimes of Python and Node.js for Lambda, a carriage return.
+func rows(log []string) []string {
+	if !slices.ContainsFunc(log, func(s string) bool { return strings.ContainsAny(s, "\r\n") }) {
+		return log
+	}
+	var out []string
+	for _, s := range log {
+		out = slices.AppendSeq(out, strings.FieldsFuncSeq(s, func(r rune) bool { return r == '\r' || r == '\n' }))
+	}
+	return out
+}
+
+// weight is how well a line tells what went wrong.
+type weight int
+
+const (
+	nothing weight = iota
+	marked         // the program marked it as an error, which it may have dealt with
+	ended          // the runtime of a function says that the code ended or took too long
+	named          // an error with a name, or a panic
+)
+
+var (
+	// "KeyError: 'lat'", "botocore.exceptions.ClientError: An error ...", "TypeError: x is not a function", "java.lang.Exception: no table",
+	// "Runtime.HandlerNotFound: ..."
+	namedError = regexp.MustCompile(`^(?:\[ERROR\]\s+)?(?:Uncaught\s+|Caused by:\s+|Unhandled exception\.\s+|Exception in thread "[^"]*"\s+)?` +
+		`((?:(?:[A-Za-z_$][\w$]*\.)*[A-Za-z_$][\w$]*(?:Error|Exception|Exit|Interrupt|Fault)|(?:[A-Za-z_$][\w$]*\.)+(?:Error|Exception)|Exception|Runtime\.[A-Z]\w+)\b(?::.*)?)$`)
+	// "Error: no table" is the most common error of Node.js, and also how many programs begin a mere message. The line below tells.
+	plainError = regexp.MustCompile(`^(?:Uncaught\s+)?(Error: .+)$`)
+	goPanic    = regexp.MustCompile(`^(?:panic|fatal error): .+|^http: panic serving .+`)
+	// "Task timed out after 3.00 seconds" (AWS Lambda Developer Guide, troubleshooting-invocation.html, fetched 2026-12-27), "RequestId:
+	// ... Error: Runtime exited with error: exit status 1"
+	runtimeSays = regexp.MustCompile(`Task timed out after [\d.]+ seconds|Runtime exited (?:with error: .+|without providing a reason)`)
+	accounts    = regexp.MustCompile(`^(?:START|END|REPORT|INIT_START|INIT_REPORT|EXTENSION)\b.*(?:RequestId|Runtime Version|Init Duration|Name):`)
+	levelError  = regexp.MustCompile(`(?i)(?:^|[\s\[|"=])(?:error|fatal|critical)(?:$|[\s\]|":,=])`)
+	stamp       = regexp.MustCompile(`^\[?\d{4}[-/]\d\d[-/]\d\d[T ][\d:.,]+(?:Z|[+-]\d\d:?\d\d)?\]?\s+`)
+	// What the runtimes for Lambda put in front of a line that the code logs: "[ERROR]\t<time>\t<request>\t" in Python, and
+	// "<time>\t<request>\tERROR\t" in Node.js.
+	lambdaFront = regexp.MustCompile(`^(?:\[ERROR\]\t\S+\t)?(?:[0-9a-f]{8}-[0-9a-f-]{27}|undefined)\t(?:(?:ERROR|FATAL)\t)?`)
+)
+
+// ErrorLine finds the line of a log that says best what went wrong: the newest error with a name, or else what the runtime of a function
+// said, or else the newest line that a program marked as an error. It reads the text as it is and claims no more than that the line is there.
+func ErrorLine(log []string) (string, bool) {
+	_, line, _ := errorIn(rows(log))
+	return line, line != ""
+}
+
+// errorIn is ErrorLine with the place of the line, or -1, and with what kind of line it is.
+func errorIn(log []string) (at int, line string, how weight) {
+	at = -1
+	for i := range slices.Backward(log) {
+		if said, w := weigh(log, i); w > how {
+			at, line, how = i, said, w
+		}
+		if how == named {
+			break
 		}
 	}
-	var e struct{ ErrorType, ErrorMessage string }
-	if json.Unmarshal([]byte(line[at:]), &e) != nil || e.ErrorType+e.ErrorMessage == "" {
+	return at, line, how
+}
+
+// weigh says what one line of a log tells about what went wrong, and how well.
+func weigh(log []string, i int) (string, weight) {
+	line := strings.TrimSpace(stamp.ReplaceAllString(strings.TrimSpace(log[i]), ""))
+	if accounts.MatchString(line) {
+		return "", nothing
+	}
+	bare := strings.TrimSpace(lambdaFront.ReplaceAllString(line, ""))
+	said := lambdaJSON(line)
+	if said == "" {
+		said = line
+		if m := namedError.FindStringSubmatch(bare); m != nil {
+			said = m[1]
+		} else if m := plainError.FindStringSubmatch(bare); m != nil && i+1 < len(log) && strings.HasPrefix(strings.TrimSpace(log[i+1]), "at ") {
+			said = m[1]
+		} else if goPanic.MatchString(bare) {
+			said = bare
+		} else if m := runtimeSays.FindString(line); m != "" {
+			return clip(m), ended
+		} else if levelError.MatchString(line) {
+			return clip(line), marked
+		} else {
+			return "", nothing
+		}
+	}
+	if m := runtimeSays.FindString(said); m != "" {
+		return clip(m), ended
+	}
+	if said == "Runtime.ExitError" { // another line says how it ended
+		return said, marked
+	}
+	return clip(said), named
+}
+
+var jsonField = regexp.MustCompile(`"(errorType|errorMessage)"\s*:\s*"((?:[^"\\]|\\.)*)`)
+
+// lambdaJSON reads the error of a function as its runtime writes it: {"errorType": "...", "errorMessage": "..."}, alone or somewhere in a
+// line, and also when the line was cut off behind them.
+func lambdaJSON(line string) string {
+	if !strings.Contains(line, `"errorType"`) {
 		return ""
 	}
-	return clip(strings.TrimSuffix(strings.TrimPrefix(e.ErrorType+": "+e.ErrorMessage, ": "), ": "))
+	found := map[string]string{}
+	for _, m := range jsonField.FindAllStringSubmatch(line, -1) {
+		if _, ok := found[m[1]]; !ok {
+			text, err := strconv.Unquote(`"` + m[2] + `"`)
+			if err != nil {
+				text = m[2]
+			}
+			found[m[1]] = text
+		}
+	}
+	if found["errorType"] == "" {
+		return ""
+	}
+	return strings.TrimSuffix(found["errorType"]+": "+found["errorMessage"], ": ")
 }
 
 func clip(s string) string {
