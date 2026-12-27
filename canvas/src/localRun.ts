@@ -23,6 +23,8 @@ const at = (t: Timeline, status: StepState) => {
   return i < 0 ? undefined : { step: t.steps[i], where: `${i + 1} of ${t.steps.length}` };
 };
 
+export const STOPPING = "Stopping the environment."; // it was asked for, and the timeline does not know yet
+
 // One line that says where the run is.
 export function statusLine(t: Timeline): string {
   switch (t.status) {

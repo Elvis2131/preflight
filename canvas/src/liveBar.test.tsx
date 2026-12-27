@@ -64,6 +64,16 @@ describe("the bar on the drawing", () => {
     expect(buttons(bar({}, { offers: [] }))).toEqual(["Add a traffic path"]);
     expect(buttons(bar({}, { offers: [], loaded: false, error: "The server did not answer." }))).toEqual(["Try again"]);
   });
+  it("does not invite to send a test while the environment does not answer", () => {
+    const page = bar({ ready: false });
+    expect(page).toContain("The local environment does not answer.");
+    expect(buttons(page)).toEqual(["Send test traffic (off)", "Edit message"]);
+  });
+  it("tells a screen reader how a test stands, and not every new count of calls", () => {
+    const said = (page: string) => /<p role="status"([^>]*)data-testid="live-says"/.exec(page)?.[1].trim();
+    expect(said(bar({ arrows: [{ from: "gw", to: "fn", calls: 124 }] }))).toBe('aria-live="off"');
+    expect(said(bar({ test: test("passed") }))).toBe("");
+  });
   it("waits while something is built, and folds to a pill that still says it", () => {
     expect(buttons(bar({}, {}, { building: "Step 2 of 5: Create" }))).toEqual([]);
     const pill = bar({ test: test("stopped", { culprit }) }, {}, { folded: true });

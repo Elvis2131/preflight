@@ -12,6 +12,7 @@
 .live-bar:is([data-is="stopped"], [data-is="problem"]) .live-bar-words > p:first-child { -webkit-line-clamp: 3; line-clamp: 3; }
 .live-bar-words > .live-bar-more { color: var(--ink-secondary); }
 .live-bar-row > .button-row { flex: none; flex-wrap: nowrap; }
+.live-bar-row > .button-row:empty { display: none; }
 .live-bar select { box-sizing: border-box; height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 12px; }
 .live-bar-row select { width: 204px; }
 .live-bar-pager { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-secondary); white-space: nowrap; }
@@ -41,7 +42,9 @@
 .live-steps li[data-state="cant_test_locally"] { border-style: dotted; border-width: 2px; border-color: var(--muted); }
 .live-steps li[data-state="not_reached"] { border-style: dashed; }
 
-.live-popover { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 1; display: grid; gap: 10px; box-sizing: border-box; width: min(480px, 100cqw - 24px); max-height: min(460px, 56dvh); padding: 12px 14px 14px; overflow-y: auto; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 36px #20243030; }
+/* In the middle, because the bar grows and shrinks with its sentence while this is open. LiveBar measures where it starts and what room it has. */
+.live-popover { position: absolute; left: 50%; translate: -50%; bottom: var(--live-from, calc(100% + 8px)); z-index: 1; display: grid; gap: 10px; box-sizing: border-box; width: min(480px, 100cqw - 24px); max-height: min(460px, 56dvh, var(--live-room, 100dvh)); padding: 12px 14px 14px; overflow-y: auto; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 36px #20243030; }
+.canvas-stage:has(.live-popover) .undo-offer { visibility: hidden; }
 .live-popover > header { display: flex; align-items: center; gap: 8px; }
 .live-popover h3 { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .live-popover > .live-popover-path { display: grid; gap: 4px; font-weight: 500; }

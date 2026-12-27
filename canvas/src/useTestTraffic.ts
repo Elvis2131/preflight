@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { getTestOffers, runLiveJourneys, type LiveJourney } from "./api";
-import { testOfAnswer } from "./liveFeed";
+import { isNews, testOfAnswer } from "./liveFeed";
 import type { LiveTraffic } from "./liveStore";
 import type { TestOffer, TestSend } from "./liveTraffic";
-import { changed, sendOf, type Drafts } from "./testSend";
+import { changed, sendOf, stillFit, type Drafts } from "./testSend";
 
 const SETTLE_MS = 800; // after a path was edited
 
@@ -23,9 +23,9 @@ export function useTestTraffic({ sessionID, live, environment, paths, designKey,
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<{ designKey: string; journeys: LiveJourney[] } | null>(null);
   const [again, setAgain] = useState(0);
-  const latest = useRef({ version, inWords });
+  const latest = useRef({ version, inWords, offers });
   const round = useRef(0); // a design that is replaced drops the answers that are on their way
-  useEffect(() => { latest.current = { version, inWords }; });
+  useEffect(() => { latest.current = { version, inWords, offers }; });
   const choose = (id: string | null) => { setChosen(id); live.about(id ?? undefined); };
   const said = (e: unknown) => latest.current.inWords(e instanceof Error ? e.message : String(e));
 
@@ -39,11 +39,23 @@ export function useTestTraffic({ sessionID, live, environment, paths, designKey,
       const mine = round.current;
       try {
         const found = await getTestOffers(sessionID, await latest.current.version());
-        if (!closed && mine === round.current) { setOffers(found); setError(null); }
+        if (closed || mine !== round.current) return;
+        const before = latest.current.offers ?? [];
+        setDrafts((was) => stillFit(was, before, found));
+        setOffers(found);
+        setError(null);
       } catch (e) { if (!closed && mine === round.current) setError(said(e)); }
     }, first ? 0 : SETTLE_MS);
     return () => { closed = true; clearTimeout(timer); };
   }, [sessionID, environment, paths, again]);
+
+  // That a test could not be sent is said until something newer is known. That the offers did not come is said until they do.
+  const loaded = offers !== null;
+  useEffect(() => {
+    if (!error || !loaded) return;
+    const then = live.now().state;
+    return live.subscribe(() => { if (isNews(then, live.now())) setError(null); });
+  }, [error, loaded, live]);
 
   const send = async (ids: string[]) => {
     if (ids.length === 0) return;
@@ -67,10 +79,11 @@ export function useTestTraffic({ sessionID, live, environment, paths, designKey,
   };
 
   return {
-    offers: offers ?? [], loaded: offers !== null, drafts, chosen, choose, busy, before, error, report, send,
+    offers: offers ?? [], loaded, drafts, chosen, choose, busy, before, error, report, send,
     edit: (ids: string[], change: Partial<TestSend>) => setDrafts((was) => changed(ids, change, offers ?? [], was)),
     look: () => setAgain((n) => n + 1),
-    drop: () => { round.current += 1; setOffers(null); setDrafts({}); choose(null); setBusy(false); setError(null); setReport(null); },
+    // The environment can stay, and the paths can be the same: the offers for the new design are asked for all the same.
+    drop: () => { round.current += 1; setOffers(null); setDrafts({}); choose(null); setBusy(false); setError(null); setReport(null); setAgain((n) => n + 1); },
   };
 }
 

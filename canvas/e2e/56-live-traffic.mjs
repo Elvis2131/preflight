@@ -36,6 +36,8 @@ const looks = async () => (await Promise.all([0, 1, 2].map(look))).join(", ");
 const until = async (what, wanted, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end; await page.waitForTimeout(30)) if (await what() === wanted) return true; return false; };
 const boxOf = (locator) => locator.boundingBox();
 const view = () => page.locator(".react-flow__viewport").getAttribute("style");
+const focused = () => page.evaluate(() => document.activeElement?.dataset.testid ?? document.activeElement?.tagName);
+const sendIsOff = () => send.evaluate((b) => b.disabled || b.getAttribute("aria-disabled") === "true");
 
 // ---- nothing happened yet
 check("a page that opens on a running environment shows the bar by itself", await barIs("idle"));
@@ -63,7 +65,7 @@ await popover.getByRole("button", { name: "Add a message" }).click();
 check("another message has a field of its own", await popover.getByTestId("live-send-message").count() === 2);
 await popover.getByRole("button", { name: "Remove message 2" }).click();
 await page.keyboard.press("Escape");
-check("Escape closes it and goes back to the button", await popover.count() === 0 && await page.evaluate(() => document.activeElement?.dataset.testid) === "live-edit");
+check("Escape closes it and goes back to the button", await popover.count() === 0 && await focused() === "live-edit");
 await page.getByTestId("live-path").selectOption("open_map");
 await page.getByTestId("live-edit").click();
 check("a guess is called one", (await popover.getByTestId("live-send-guess").innerText()).includes("only a guess"));
@@ -75,12 +77,44 @@ check("a path that cannot be tested says why and has no button", await barIs("no
 await shot(page, "2-not-testable");
 await page.getByTestId("live-path").selectOption("position");
 
+// ---- a build and the test of another page begin while somebody writes
+const message = popover.getByTestId("live-send-message"), drawn = page.locator(`.react-flow__node[data-id="${WRITER}"]`);
+const build = async (offered) => { env.feed.offers = offered; Object.assign(env.timeline, { status: "ready", generation: env.timeline.generation + 1, steps: [] }); await barIs("idle"); };
+await drawn.click();
+await page.getByTestId("live-edit").click();
+await message.fill('{"vehicle_id": "van-81"');
+const stands = await boxOf(popover);
+Object.assign(env.timeline, { status: "running", steps: [{ id: "check_design", label: "Check the design", status: "done" }, { id: "create_resources", label: "Create the parts", status: "running", progress: { done: 3, total: 14 } }] });
+check("a build that begins leaves the open message, the words and the focus alone", await barIs("building") && await message.count() === 1 && await focused() === "live-send-message");
+check("only Send waits for it", await sendIsOff() && await page.getByTestId("live-edit").count() === 1);
+check("and the message stands where it stood", JSON.stringify(await boxOf(popover)) === JSON.stringify(stands), JSON.stringify([stands, await boxOf(popover)]));
+await shot(page, "2-edit-while-building");
+await page.keyboard.press("Backspace");
+await page.keyboard.press("Backspace");
+await page.keyboard.type('"}');
+check("the next key goes into the message, and the picked service stays", await message.inputValue() === '{"vehicle_id": "van-8"}' && await drawn.count() === 1, await message.inputValue());
+await build(offers);
+check("after the build it still stands there and can be sent", await until(async () => !await sendIsOff(), true) && await focused() === "live-send-message");
+env.say({ test: { ...run("t0", "running", "Another page tests this.", ["running", "waiting", "waiting"]), journeyId: "open_map" } });
+check("a test that begins on another page changes nothing in it either", await barIs("running") && await sendIsOff() && await message.inputValue() === '{"vehicle_id": "van-8"}' && await focused() === "live-send-message");
+env.say({ reset: true });
+await barIs("idle");
+// Code was linked to the first part, so that the path takes a request now.
+const linked = offers.map((o) => o.id === "position" ? { ...o, kind: "request", topic_label: undefined, send: { method: "POST", path: "/positions", port: 8080, body: "{}" } } : o);
+await build(linked);
+check("a path that takes something else now has the server's new request, and not the old message", await popover.getByTestId("live-request-path").inputValue() === "/positions" && await popover.getByTestId("live-request-method").inputValue() === "POST" && await until(sendIsOff, false));
+await build(offers);
+await message.fill('{"vehicle_id": "van-8"}');
+await page.keyboard.press("Escape");
+await page.getByLabel("Close service settings").click();
+await fit(page);
+
 // ---- a test that works, step by step
 let finish;
 env.feed.answer = new Promise((r) => { finish = r; });
 const before = await view();
-await send.click();
-check("the button is busy at once", await barIs("running") && await send.isDisabled() && (await send.innerText()) === "Sending…");
+await send.press("Enter");
+check("the button is busy at once, and keeps the focus", await barIs("running") && await sendIsOff() && (await send.innerText()) === "Sending…" && await focused() === "live-send");
 env.say({ test: run("t1", "running", "Sent to Vehicle gateway (IoT Core). Waiting for Telemetry stream (Kinesis).", ["running", "waiting", "waiting"]) });
 check("the dot waits at the start of the first arrow", await until(() => edge(0).getByTestId("live-dot-waits").count(), 1));
 check("what is not on the path steps back", await page.locator(`.react-flow__node[data-id="${ALERTS}"] .service-node`).evaluate((e) => +e.style.opacity) < 1 && await page.locator(`.react-flow__node[data-id="${WRITER}"] .service-node`).evaluate((e) => e.style.opacity) === "");
@@ -100,6 +134,7 @@ const order = [];
 for (const end = Date.now() + 5000; Date.now() < end && order.at(-1) !== "passed, passed, passed"; await page.waitForTimeout(40)) { const now = await looks(); if (now !== order.at(-1)) order.push(now); }
 check("steps that passed in one frame are still shown one after the other", order.join(" | ").endsWith("passed, passed, running | passed, passed, passed"), order.join(" | "));
 check("then it says that it works, in the server's words", await barIs("passed") && (await says.innerText()) === good.says);
+check("somebody who works by keyboard is still at the button, to send it again", await focused() === "live-send" && await until(sendIsOff, false));
 check("every step has its mark, not only a colour", await page.locator('[data-testid="live-mark"][data-kind="passed"]').count() === 3);
 check("the edited message was sent", env.sent[0].journeys[0].id === "position" && env.sent[0].journeys[0].request.messages.join() === '{"vehicle_id": "van-8"}' && env.sent[0].version_number > 0, JSON.stringify(env.sent[0]));
 await page.waitForTimeout(300);
@@ -154,10 +189,20 @@ check("a field that is changed there goes to every picked request, and the rest 
 await page.getByTestId("local-run-close").click();
 check("the marks of a test go when another path is tested", await until(() => page.getByTestId("live-mark").count(), 0));
 
+// ---- a test that is not taken
+env.feed.refuses = "Another test runs. Wait until it is over.";
+await send.click();
+check("why a test could not be sent is said", await barIs("error") && (await says.innerText()).includes("Another test runs"));
+await shot(page, "8-refused");
+env.feed.refuses = "";
+env.say({ test: { ...bad, id: "t2b", journeyId: await page.getByTestId("live-path").inputValue() } });
+check("until something newer is known, as the end of that other test", await barIs("stopped") && (await says.innerText()) === culprit.says);
+
 // ---- traffic that nobody tested
 const flows = [["aws_sqs_queue.alerts", ALERTS, 120], [ALERTS, "aws_dynamodb_table.alerts", 4]];
 env.say({ reset: true, arrows: flows.map(([from, to, calls]) => ({ from, to, calls, last: "PutItem" })) });
 check("without a test it counts what is there", await barIs("live") && (await says.innerText()) === "Live: 124 calls");
+check("the count is not read out again and again", await says.getAttribute("aria-live") === "off");
 await page.evaluate(() => {
   window.most = 0; window.seen = new Set();
   new MutationObserver(() => { const dots = document.querySelectorAll('[data-testid="live-dot"]'); window.most = Math.max(window.most, dots.length); dots.forEach((d) => window.seen.add(d)); }).observe(document.querySelector(".react-flow__edges"), { childList: true, subtree: true });
@@ -178,15 +223,23 @@ check("Next goes to the other one", (await page.getByTestId("live-problem-says")
 env.say({ parts: [{ nodeId: WRITER, requests: 2 }, { nodeId: ALERTS, requests: 3 }] });
 check("a problem that is gone is said no more", await barIs("live"));
 
+// ---- the runner is gone, and comes back
+env.say({ seq: 0, reset: true, ready: false });
+check("an environment that does not answer is said, and nothing can be sent", await barIs("away") && (await says.innerText()).startsWith("The local environment does not answer.") && await send.isDisabled());
+await shot(page, "10-no-answer");
+env.say({ reset: true });
+check("until it answers again", await barIs("idle") && await until(() => send.isEnabled(), true));
+
 // ---- it is folded, and stays so
-await page.getByTestId("live-bar-fold").click();
-check("the bar folds to a small pill", (await boxOf(bar)).width < 140);
+await page.getByTestId("live-bar-fold").press("Enter");
+check("the bar folds to a small pill, which has the focus", (await boxOf(bar)).width < 140 && await focused() === "live-bar-unfold");
 await shot(page, "11-folded");
 await page.reload();
 await page.locator(`.react-flow__node[data-id="${WRITER}"]`).waitFor();
 env.say({ reset: true });
 check("and is still folded after a reload", await page.getByTestId("live-bar-unfold").waitFor({ timeout: 5000 }).then(() => true, () => false));
-await page.getByTestId("live-bar-unfold").click();
+await page.getByTestId("live-bar-unfold").press("Enter");
+check("the button that folds it again has the focus then", await focused() === "live-bar-fold");
 
 // ---- without movement
 await page.emulateMedia({ reducedMotion: "reduce" });
@@ -196,6 +249,17 @@ await send.click();
 env.say({ test: { ...good, id: "t3" } });
 check("with reduced motion nothing travels: the arrows light up", await until(() => page.getByTestId("live-lit").count(), 3, 2000) && await page.getByTestId("live-dot").count() === 0);
 check("and the result is there at once", await barIs("passed"));
+env.say({ test: run("t3b", "running", "Waiting.", ["running", "waiting", "waiting"]) });
+await page.getByTestId("live-dot-waits").waitFor();
+const shown = await page.evaluate(async () => {
+  const seen = new Set();
+  for (let i = 0; i < 30; i++) {
+    await new Promise(requestAnimationFrame);
+    seen.add([getComputedStyle(document.querySelector(".live-bar-light"), "::before").opacity, getComputedStyle(document.querySelector('.live-steps [data-state="running"]')).opacity, getComputedStyle(document.querySelector(".live-dot-waits")).opacity].join());
+  }
+  return [...seen];
+});
+check("what waits stands still, and does not flicker", shown.join() === "1,1,1", shown.join(" | "));
 
 // ---- in small windows it lies on no button and in no panel
 const over = () => page.evaluate(() => {
@@ -219,11 +283,31 @@ for (const [width, height] of [[1440, 900], [1280, 800], [900, 760], [600, 800]]
 }
 await page.setViewportSize({ width: 1280, height: 800 });
 await page.getByRole("button", { name: "Library", exact: true }).click();
+// In a low window, as with a page that was made bigger, all of the message can be reached.
+for (const [width, height] of [[960, 600], [720, 450]]) {
+  await page.setViewportSize({ width, height });
+  await page.waitForTimeout(400);
+  await page.getByTestId("live-edit").click();
+  const cut = await popover.evaluate((box) => {
+    const stage = box.closest(".canvas-stage").getBoundingClientRect(), b = box.getBoundingClientRect(), c = box.querySelector("header button").getBoundingClientRect();
+    return JSON.stringify({ above: Math.max(0, Math.round(stage.top - b.top)), below: Math.max(0, Math.round(b.bottom - stage.bottom)), high: b.height >= 180, close: !!document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2)?.closest(".live-popover") });
+  });
+  check(`at ${width} by ${height} the message is not cut off`, cut === '{"above":0,"below":0,"high":true,"close":true}', cut);
+  await shot(page, `13-low-window-${width}`);
+  await page.keyboard.press("Escape");
+}
+await page.setViewportSize({ width: 1280, height: 800 });
 await tool(page, "open-local-run");
 await page.waitForTimeout(700);
 const beside = JSON.parse(await over());
 check("beside the open panel too", beside.hit.length === 0 && beside.cut === 0 && beside.inside, JSON.stringify(beside));
 await shot(page, "12-window-1280-panel");
+await page.getByTestId("local-run-close").click();
+
+// ---- the design is replaced by the same one, and nothing is built
+env.say({ reset: true });
+await loadTemplate(page, "fleet-tracking");
+check("the paths are asked for again, so that a test can be sent", await until(() => send.isEnabled(), true) && await page.getByTestId("live-path").count() === 1);
 
 await close();
 done("56-live-traffic");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrowLooks, barOf, NOTHING, partLook, problemWords, readFrame, settledSteps, shownTest, testOfAnswer } from "./liveFeed";
+import { arrowLooks, barOf, isNews, NOTHING, partLook, problemWords, readFrame, settledSteps, shownTest, testOfAnswer } from "./liveFeed";
 import type { LiveJourney } from "./api";
 import type { StepState, TestOffer, TrafficFrame, TrafficProblem, TrafficTest } from "./liveTraffic";
 import { trafficHopKey as key } from "./trafficPlayback";
@@ -105,6 +105,26 @@ describe("the bar", () => {
     expect(bar({ state: one })).toBe("problem: a failed: KeyError: 'lat'");
     expect(bar({ state: two })).toBe("problem: 2 services have a problem");
     expect(barOf({ state: two }).problems.map((p) => p.nodeId)).toEqual(["b", "a"]);
+  });
+  it("says that the environment does not answer, and not that all is quiet", () => {
+    const gone = read(frame(3, { arrows: [{ from: "a", to: "b", calls: 1 }] }), { ...frame(0), reset: true, ready: false });
+    expect(bar({ state: gone })).toBe("away: The local environment does not answer. Its traffic shows here again when it does.");
+    expect(bar({ state: gone, offer: offer({ kind: "none", why_not: "Nothing here can take it." }) })).toMatch(/^away/);
+    expect(bar({ state: gone, building: "Step 2 of 5: Create" })).toMatch(/^building/);
+    expect(bar({ state: gone, error: "The test could not be sent." })).toMatch(/^error/);
+    expect(bar({ state: readFrame(gone, frame(1, { reset: true })) })).toMatch(/^idle/);
+    expect(bar({ state: NOTHING })).toMatch(/^idle/); // no frame has come yet
+  });
+  it("knows what is newer than an error of sending: how another test ended, and a problem that was not there", () => {
+    const then = read(frame(1, { test: test("running", ["running"]), parts: [{ nodeId: "a", problem: problem("a", 3) }] }));
+    const news = (over: Partial<TrafficFrame>, shown = true) => { const state = readFrame(then, frame(2, over)); return isNews(then, { state, test: shown ? state.test : undefined }); };
+    expect(news({})).toBe(false);
+    expect(news({ test: test("stopped", ["failed"]) })).toBe(true);
+    expect(news({ test: test("stopped", ["failed"], { id: "t2" }) })).toBe(true);
+    expect(news({ test: test("stopped", ["failed"], { id: "t2" }) }, false)).toBe(false); // it is for a path that nobody looks at
+    expect(news({ parts: [{ nodeId: "b", problem: problem("b", 9) }] })).toBe(true);
+    expect(news({ parts: [{ nodeId: "a", requests: 9, problem: problem("a", 9) }] })).toBe(false); // the same as before, once more
+    expect(news({ parts: [{ nodeId: "a" }] })).toBe(false);
   });
   it("puts a problem that came after a test before its result, and an older one behind it", () => {
     const state = read(frame(1, { parts: [{ nodeId: "a", problem: problem("a", 5) }] }));
