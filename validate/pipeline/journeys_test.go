@@ -16,13 +16,16 @@ func TestValidRequest_RefusesAnythingThatCouldBecomeAnotherCommand(t *testing.T)
 	if err := validRequest(ok); err != nil {
 		t.Fatalf("a normal request was refused: %v", err)
 	}
+	if err := validRequest(journeyrun.Request{Method: "GET", Path: "/"}); err != nil {
+		t.Errorf("a request that leaves the port to the app was refused: %v", err)
+	}
 	for name, r := range map[string]journeyrun.Request{
 		"a method with a command in it": {Method: "GET; rm -rf /", Path: "/", Port: 80},
 		"a lowercase method":            {Method: "get", Path: "/", Port: 80},
 		"a path with a space":           {Method: "GET", Path: "/a b", Port: 80},
 		"a path that is a URL":          {Method: "GET", Path: "http://169.254.169.254/", Port: 80},
 		"a path with a newline":         {Method: "GET", Path: "/a\nHost: x", Port: 80},
-		"port zero":                     {Method: "GET", Path: "/", Port: 0},
+		"a port below zero":             {Method: "GET", Path: "/", Port: -1},
 		"port too high":                 {Method: "GET", Path: "/", Port: 70000},
 		"a huge body":                   {Method: "POST", Path: "/", Port: 80, Body: strings.Repeat("x", 70<<10)},
 	} {

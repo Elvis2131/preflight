@@ -58,6 +58,7 @@ func (s *Service) StartLoad(ctx context.Context, id string, req LoadRequest) (st
 	if !ok {
 		return "", live.noApp(req.NodeID)
 	}
+	req.Plan.Request.Port = live.port(req.NodeID, req.Plan.Request.Port)
 	if err := req.Plan.Validate(); err != nil {
 		return "", err
 	}

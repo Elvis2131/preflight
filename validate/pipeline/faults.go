@@ -64,5 +64,5 @@ func (s *Service) RunFault(ctx context.Context, id string, req FaultRequest) (fa
 	inj := &faultinject.Injector{Runner: rr, Container: live.Proxy}
 	pr := faultProber{dockerProber{runner: rr, network: live.Network, runID: live.RunID}}
 	return faultinject.Test(ctx, inj, pr, container, req.NodeID,
-		faultinject.Request{Method: req.Request.Method, Path: req.Request.Path, Body: req.Request.Body, Port: req.Request.Port}, req.Fault, req.Pattern)
+		faultinject.Request{Method: req.Request.Method, Path: req.Request.Path, Body: req.Request.Body, Port: live.port(req.NodeID, req.Request.Port)}, req.Fault, req.Pattern)
 }

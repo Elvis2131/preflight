@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,21 +10,26 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"preflight/applyerr"
+	"preflight/core"
+	"preflight/generate"
 	"preflight/validate/appbuild"
 	"preflight/validate/apprun"
 	"preflight/validate/journeyrun"
+	"preflight/validate/locallab"
+	"preflight/validate/traffic"
 )
 
 // CurlImage is the image the request is sent from, on the apps' own network. A tag, not a digest:
 // it only ever runs `curl` against a container name on a private network.
 const CurlImage = "curlimages/curl:8.11.1"
 
-// JourneyRun is one journey to run and the real request to send it.
+// JourneyRun is one journey to run and what to send into it.
 type JourneyRun struct {
 	ID      string             `json:"id"`
 	Path    []string           `json:"path"`
@@ -54,13 +60,24 @@ func validRequest(r journeyrun.Request) error {
 	if !pathOK.MatchString(r.Path) || len(r.Path) > 512 {
 		return errors.New("path must start with / and use only URL characters")
 	}
-	if r.Port < 1 || r.Port > 65535 {
-		return errors.New("port must be between 1 and 65535")
+	if r.Port < 0 || r.Port > 65535 {
+		return errors.New("port must be between 1 and 65535, or 0 for the one that the app names itself")
 	}
 	if len(r.Body) > 64<<10 {
 		return errors.New("body is larger than 64 KiB")
 	}
 	return nil
+}
+
+// port is where an app listens: the port that was asked for, or the first one that its image EXPOSEs, or 8080.
+func (l *LiveEnv) port(node string, asked int) int {
+	switch ports := l.Ports[node]; {
+	case asked != 0:
+		return asked
+	case len(ports) > 0:
+		return ports[0]
+	}
+	return 8080
 }
 
 // dockerProber sends the request from a curl container on the apps' network.
@@ -186,61 +203,158 @@ func urlEscape(s string) string {
 	return b.String()
 }
 
-// RunJourneys sends each requested journey's real request through the session's running
-// environment. It fails, with a reason, only when there is no environment to send it through.
+const (
+	testLimit = 90 * time.Second
+	// testsLimit is for all tests of a request together. Whoever asked waits five minutes for the answer.
+	testsLimit = 4*time.Minute + 30*time.Second
+)
+
+// RunJourneys tests each requested journey on the session's running environment, one after the other.
+// It fails, with a reason, only when there is no environment to test, or when something that was asked
+// for cannot be sent. Then nothing was.
 func (s *Service) RunJourneys(ctx context.Context, id string, req JourneysRequest) (JourneysResponse, error) {
-	ss := s.session(id, false)
-	if ss == nil {
-		return JourneysResponse{}, errors.New("no local environment is running for this session")
-	}
-	ss.mu.Lock()
-	live := ss.live
-	ss.mu.Unlock()
-	if live == nil || ss.mgr.Current() == nil {
-		return JourneysResponse{}, errors.New("the local environment is not ready yet")
+	_, live, err := s.liveFor(id)
+	if err != nil {
+		return JourneysResponse{}, err
 	}
 	if len(req.Journeys) == 0 || len(req.Journeys) > 20 {
 		return JourneysResponse{}, errors.New("ask for between 1 and 20 journeys")
 	}
-	for _, j := range req.Journeys {
-		if err := validRequest(j.Request); err != nil {
-			return JourneysResponse{}, fmt.Errorf("journey %s: %w", j.ID, err)
-		}
+	var seen traffic.Evidence // nil and not a nil *Watch
+	if live.Traffic != nil {
+		seen = live.Traffic
 	}
-
-	labels, types := map[string]string{}, map[string]string{}
-	for _, n := range live.Doc.Nodes {
-		labels[n.ID] = n.Label
-	}
-	targets := map[string]journeyrun.Target{}
-	for node, addr := range live.Bundle.Addresses {
-		typ, name, _ := strings.Cut(addr, ".")
-		types[node] = typ
-		prefix := strings.TrimPrefix(typ, "aws_") + "_" + name + "_"
-		switch typ {
-		case "aws_sqs_queue":
-			if u := live.Outputs[prefix+"url"]; u != "" {
-				targets[node] = journeyrun.Target{Type: typ, Identifier: u}
-			}
-		case "aws_dynamodb_table":
-			if n := live.Outputs[prefix+"name"]; n != "" {
-				targets[node] = journeyrun.Target{Type: typ, Identifier: n}
-			}
-		}
-	}
-	cov := (&AppsStage{}).coverage
 	rr := s.RunRunner
 	if rr == nil {
 		rr = apprun.ExecRunner{}
 	}
+	return runJourneys(ctx, live, seen, dockerProber{runner: rr, network: live.Network, runID: live.RunID}, req)
+}
+
+func runJourneys(ctx context.Context, live *LiveEnv, seen traffic.Evidence, prober journeyrun.Prober, req JourneysRequest) (JourneysResponse, error) {
+	common := live.testInput()
+	common.Evidence, common.Prober = seen, prober
+	tests := make([]journeyrun.Input, len(req.Journeys))
+	for i, j := range req.Journeys {
+		in, err := live.test(common, j)
+		if err != nil {
+			return JourneysResponse{}, fmt.Errorf("journey %s: %w", j.ID, err)
+		}
+		tests[i] = in
+	}
 	var out JourneysResponse
-	for _, j := range req.Journeys {
-		out.Results = append(out.Results, journeyrun.Run(ctx, journeyrun.Input{
-			Journey: journeyrun.Journey{ID: j.ID, Path: j.Path}, Request: j.Request,
-			Apps: live.Containers, Functions: live.Functions, Labels: labels, Types: types, Targets: targets, Coverage: cov,
-			Prober:  dockerProber{runner: rr, network: live.Network, runID: live.RunID},
-			Counter: flociCounter{endpoint: strings.TrimRight(live.Endpoint, "/"), client: &http.Client{Timeout: 5 * time.Second}},
-		}))
+	for began, i := time.Now(), 0; i < len(tests); i++ {
+		in := tests[i]
+		in.Limit = min(testLimit, testsLimit-time.Since(began))
+		if in.Limit < testLimit/3 {
+			in.NoEntry = "There was no time left for this path, because the ones before it took " + time.Since(began).Round(time.Second).String() + ". Test it by itself."
+		}
+		if !in.Message { // messages get theirs one by one, when they are sent (testSender)
+			in.Request.Body = (&filler{}).next()(in.Request.Body)
+		}
+		out.Results = append(out.Results, journeyrun.Run(ctx, in))
 	}
 	return out, nil
+}
+
+// testInput is what all tests of an environment have in common.
+func (l *LiveEnv) testInput() journeyrun.Input {
+	in := journeyrun.Input{Apps: l.Containers, Functions: l.Functions, Labels: map[string]string{}, Types: map[string]string{},
+		Targets: map[string]journeyrun.Target{}, Coverage: (&AppsStage{}).coverage}
+	for _, n := range l.Doc.Nodes {
+		in.Labels[n.ID] = n.Label
+	}
+	for node, addr := range l.Bundle.Addresses {
+		typ, _, _ := strings.Cut(addr, ".")
+		in.Types[node] = typ
+		switch typ {
+		case typeQueue, typeStream, "aws_dynamodb_table":
+			if name := l.nameOf(node); name != "" {
+				in.Targets[node] = journeyrun.Target{Type: typ, Identifier: name}
+			}
+		}
+	}
+	return in
+}
+
+// nameOf is what the local AWS calls a part in its API, or "" for one that it does not have.
+func (l *LiveEnv) nameOf(node string) string {
+	typ, name, _ := strings.Cut(l.Bundle.Addresses[node], ".")
+	attribute := map[string]string{typeQueue: "url", typeTopic: "arn", typeBucket: "bucket", locallab.FunctionType: "function_name"}[typ]
+	return l.Outputs[strings.TrimPrefix(typ, "aws_")+"_"+name+"_"+cmp.Or(attribute, "name")]
+}
+
+// test makes the test of one journey, and says what is wrong with what was asked for.
+func (l *LiveEnv) test(in journeyrun.Input, j JourneyRun) (journeyrun.Input, error) {
+	in.Journey, in.Request = journeyrun.Journey{ID: j.ID, Path: j.Path}, j.Request
+	api := testSender{endpoint: strings.TrimRight(l.Endpoint, "/"), region: cmp.Or(l.Region, "us-east-1")}
+	in.Counter = counter{flociCounter: flociCounter{endpoint: api.endpoint, client: &http.Client{Timeout: 5 * time.Second}}, api: api, reads: map[string]*streamRead{}}
+	entry, kind, ok := generate.TestEntry(j.Path, l.Doc, l.Bundle)
+	if !ok {
+		return in, nil // and the test says that there is nothing to send it to
+	}
+	in.Entry, in.Message = entry, kind == generate.EntryMessage
+	name := cmp.Or(in.Labels[entry], entry)
+	_, function := l.Functions[entry]
+	_, container := l.Containers[entry]
+	switch {
+	case in.Message:
+		if err := validMessages(in.Types[entry], name, j.Request); err != nil {
+			return in, err
+		}
+		api.typ, api.target = in.Types[entry], l.nameOf(entry)
+		if api.target == "" && api.typ != typeIoT { // IoT Core has no name: there is one in every account
+			in.NoEntry = name + " is not in the local environment, so nothing was sent into it."
+		}
+	case !function && !container:
+		in.NoEntry = name + " does not run in the local environment, so nothing was sent to it."
+	default:
+		if len(j.Request.Messages) > 0 {
+			return in, fmt.Errorf("%s takes a request and no messages", name)
+		}
+		if err := validRequest(j.Request); err != nil {
+			return in, err
+		}
+		in.Request.Port = l.port(entry, j.Request.Port)
+		if !function {
+			break
+		}
+		api.function, api.front = l.nameOf(entry), l.inFrontOf(entry, j.Path)
+		if api.function == "" {
+			in.NoEntry = name + " is not in the local environment, so nothing was sent to it."
+		}
+		if body := (&filler{}).next()(j.Request.Body); api.front == "" && strings.TrimSpace(body) != "" && !json.Valid([]byte(body)) {
+			return in, fmt.Errorf("nothing on this path sends requests to %s, so it gets the body itself, and that has to be JSON", name)
+		}
+	}
+	in.Sender = api
+	return in, nil
+}
+
+// inFrontOf is the service that hands requests to a function on a path, or "" when the part in front of it is none that does.
+func (l *LiveEnv) inFrontOf(entry string, path []string) string {
+	service := map[string]string{}
+	for _, n := range l.Doc.Nodes {
+		service[n.ID] = n.ServiceID
+	}
+	members := func(group string) []string {
+		out := strings.Split(group, core.JourneyParallelSeparator)
+		for i := range out {
+			out[i] = strings.TrimSpace(out[i])
+		}
+		return out
+	}
+	for i, group := range path {
+		if i == 0 || !slices.Contains(members(group), entry) {
+			continue
+		}
+		for _, m := range members(path[i-1]) {
+			switch service[m] {
+			case frontLoadBalancer, frontRESTAPI, frontHTTPAPI:
+				return service[m]
+			}
+		}
+		break
+	}
+	return ""
 }
