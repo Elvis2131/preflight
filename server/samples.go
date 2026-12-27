@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"preflight/core"
+	"preflight/generate"
 )
 
 const (
@@ -28,6 +29,7 @@ const (
 	maxSampleBytes = 64 << 10
 	maxSamples     = 50
 	maxSampleParts = 100
+	maxSampleTests = 50
 	maxSampleText  = 200 // characters of a name or an id
 )
 
@@ -37,6 +39,15 @@ type SampleApp struct {
 	Name     string       `json:"name"`
 	Template string       `json:"template"`
 	Parts    []SamplePart `json:"parts"`
+	// Tests are for the server alone: they are offered path by path (GET /sessions/{id}/journeys/live).
+	Tests []SampleTest `json:"-"`
+}
+
+// SampleTest is what to send into one declared journey of the template, so that the code of the sample has something to do.
+type SampleTest struct {
+	Path string   `json:"path"`           // the id of the journey
+	Note string   `json:"note,omitempty"` // what has to be there before, in one sentence
+	Send LiveSend `json:"send"`
 }
 
 // SamplePart is the code for one part. A part of a design is this one when both ids are the same.
@@ -57,6 +68,7 @@ type sampleManifest struct {
 		Context    string            `json:"context"`
 		EnvMap     map[string]string `json:"env_map"`
 	} `json:"parts"`
+	Tests []SampleTest `json:"tests"`
 }
 
 // ReadSamples reads every sample with a preflight.json in dir, in the order of their folders. One that is not right is
@@ -154,7 +166,34 @@ func readSample(root *os.Root, at, id string) (SampleApp, error) {
 		}
 		out.Parts = append(out.Parts, SamplePart{NodeID: p.NodeID, ServiceID: p.ServiceID, AppLink: link})
 	}
+	if err := checkSampleTests(m.Tests); err != nil {
+		return none, err
+	}
+	out.Tests = m.Tests
 	return out, nil
+}
+
+func checkSampleTests(tests []SampleTest) error {
+	if len(tests) > maxSampleTests {
+		return fmt.Errorf("it must have at most %d tests", maxSampleTests)
+	}
+	seen := map[string]bool{}
+	for i, t := range tests {
+		if !sampleText(t.Path) || t.Note != "" && !sampleText(t.Note) {
+			return fmt.Errorf("test %d: path must be there, and a note is at most %d characters, in one line each", i+1, maxSampleText)
+		}
+		if seen[t.Path] {
+			return fmt.Errorf("test %d: %s is there twice", i+1, t.Path)
+		}
+		seen[t.Path] = true
+		if !t.Send.fits(generate.EntryRequest, "") && !t.Send.fits(generate.EntryMessage, "") {
+			return fmt.Errorf("test %d: send must have a method and a path, or messages", i+1)
+		}
+		if err := checkSend(t.Send); err != nil {
+			return fmt.Errorf("test %d: %w", i+1, err)
+		}
+	}
+	return nil
 }
 
 func sampleText(s string) bool {

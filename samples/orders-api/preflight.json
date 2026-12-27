@@ -1,0 +1,31 @@
+{
+  "name": "Orders API",
+  "template": "local-orders-api",
+  "parts": [
+    {
+      "node_id": "aws_lambda_function.api",
+      "service_id": "aws_lambda_function",
+      "dockerfile": "Dockerfile",
+      "context": ".",
+      "env_map": {}
+    }
+  ],
+  "tests": [
+    {
+      "path": "checkout",
+      "send": {
+        "method": "POST",
+        "path": "/orders",
+        "body": "{\"item\": \"book\", \"qty\": 2}"
+      }
+    },
+    {
+      "path": "order_record",
+      "send": {
+        "method": "POST",
+        "path": "/orders",
+        "body": "{\"item\": \"book\", \"qty\": 2}"
+      }
+    }
+  ]
+}

@@ -56,6 +56,11 @@ func main() {
 		store.AttachReasonWorker(u)
 	}
 
+	samples := os.Getenv("PREFLIGHT_SAMPLES_DIR")
+	if samples == "" {
+		samples = "samples"
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, "assessd (P1): ok — no credentials held, no external calls made")
@@ -107,6 +112,7 @@ func main() {
 	mux.HandleFunc("GET /sessions/{id}/measured-costs", server.ListAcceptedCostsHandler(store))
 	mux.HandleFunc("POST /sessions/{id}/faults/local", server.RunLocalFaultHandler(store))
 	mux.HandleFunc("GET /catalog/local-faults", server.LocalFaultCatalogHandler())
+	mux.HandleFunc("GET /sessions/{id}/journeys/live", server.TestOffersHandler(store, samples))
 	mux.HandleFunc("POST /sessions/{id}/journeys/live", server.RunLiveJourneysHandler(store))
 	mux.HandleFunc("GET /sessions/{id}/code-analysis", server.GetCodeAnalysisHandler(store))
 	mux.HandleFunc("POST /sessions/{id}/code-analysis", server.RunCodeAnalysisHandler(store))
@@ -116,6 +122,7 @@ func main() {
 	mux.HandleFunc("POST /sessions/{id}/local/stop", server.StopLocalHandler(store))
 	mux.HandleFunc("GET /sessions/{id}/local", server.GetLocalHandler(store))
 	mux.HandleFunc("GET /sessions/{id}/local/stream", server.StreamLocalHandler(store))
+	mux.HandleFunc("GET /sessions/{id}/local/traffic", server.StreamTrafficHandler(store))
 	mux.HandleFunc("GET /catalog/services", server.ListServiceCatalogHandler())
 	mux.HandleFunc("GET /catalog/endpoints", server.ListEndpointServicesHandler())
 	mux.HandleFunc("POST /canvas/endpoint-plan", server.PlanEndpointHandler())
@@ -128,10 +135,6 @@ func main() {
 	mux.HandleFunc("POST /canvas/add-zone", server.AddZoneHandler())
 	mux.HandleFunc("POST /canvas/derive", server.DeriveCanvasHandler(store))
 	mux.HandleFunc("POST /canvas/wiring", server.WiringHandler(store))
-	samples := os.Getenv("PREFLIGHT_SAMPLES_DIR")
-	if samples == "" {
-		samples = "samples"
-	}
 	mux.HandleFunc("GET /samples", server.ListSamplesHandler(samples))
 	mux.HandleFunc("GET /templates", server.ListTemplatesHandler())
 	mux.HandleFunc("GET /templates/{id}", server.GetTemplateHandler())
