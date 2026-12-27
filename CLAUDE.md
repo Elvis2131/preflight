@@ -307,7 +307,7 @@ Source of truth: the ADR log, not this file — check it before assuming a decis
 - **ADR-009** — connection policy. One evaluator (`core.CheckConnection`), five answers. Red needs the provider saying no; amber needs a dated survey of both ends; anything else missing is `not_assessable`. Arrows show data flow.
 - **ADR-010** — the service catalogue is server-side data with citations; listed, reviewed and simulated are separate claims.
 - **ADR-011** — keeping the service records true. A machine may only propose to know less; people approve facts.
-- **ADR-012** (proposed, not yet accepted) — for a call to an address the provider runs, the caller's way out decides, never the called service's security group.
+- **ADR-012** — for a call to an address the provider runs, the caller's way out decides, never the called service's security group.
 
 If you find yourself arguing for Neo4j, microservices, Python, or an SLA-derived Monte Carlo model: that argument has already been made and rejected with reasoning on record. Read the ADR before repeating it.
 

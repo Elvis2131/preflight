@@ -1,0 +1,57 @@
+{
+  "name": "Fleet tracking",
+  "template": "fleet-tracking",
+  "parts": [
+    {
+      "node_id": "aws_lambda_function.position_writer",
+      "service_id": "aws_lambda_function",
+      "dockerfile": "position-writer/Dockerfile",
+      "context": ".",
+      "env_map": {
+        "PREFLIGHT_TABLE_POSITIONS_AND_TRIPS_DYNAMODB_NAME": "POSITIONS_TABLE",
+        "PREFLIGHT_QUEUE_TELEMETRY_THAT_FAILED_SQS_URL": "UNREAD_QUEUE_URL"
+      }
+    },
+    {
+      "node_id": "aws_lambda_function.alert_handler",
+      "service_id": "aws_lambda_function",
+      "dockerfile": "alert-handler/Dockerfile",
+      "context": ".",
+      "env_map": {
+        "PREFLIGHT_TABLE_ALERT_HISTORY_DYNAMODB_NAME": "ALERTS_TABLE",
+        "PREFLIGHT_TOPIC_ALERTS_TO_PEOPLE_SNS_ARN": "ALERTS_TOPIC_ARN"
+      }
+    },
+    {
+      "node_id": "aws_lambda_function.command_sender",
+      "service_id": "aws_lambda_function",
+      "dockerfile": "command-sender/Dockerfile",
+      "context": ".",
+      "env_map": {}
+    },
+    {
+      "node_id": "aws_kinesisanalyticsv2_application.trips",
+      "service_id": "aws_kinesisanalyticsv2_application",
+      "dockerfile": "trips/Dockerfile",
+      "context": ".",
+      "env_map": {
+        "PREFLIGHT_STREAM_TELEMETRY_STREAM_KINESIS_NAME": "TELEMETRY_STREAM",
+        "PREFLIGHT_TABLE_POSITIONS_AND_TRIPS_DYNAMODB_NAME": "POSITIONS_TABLE",
+        "PREFLIGHT_BUS_FLEET_EVENTS_EVENTBRIDGE_NAME": "EVENT_BUS"
+      }
+    },
+    {
+      "node_id": "aws_eks_cluster.services",
+      "service_id": "aws_eks_cluster",
+      "dockerfile": "fleet-services/Dockerfile",
+      "context": ".",
+      "env_map": {
+        "PREFLIGHT_STREAM_TELEMETRY_STREAM_KINESIS_NAME": "TELEMETRY_STREAM",
+        "PREFLIGHT_TABLE_POSITIONS_AND_TRIPS_DYNAMODB_NAME": "POSITIONS_TABLE",
+        "PREFLIGHT_BUS_FLEET_EVENTS_EVENTBRIDGE_NAME": "EVENT_BUS",
+        "PREFLIGHT_TABLE_ALERT_HISTORY_DYNAMODB_NAME": "ALERTS_TABLE",
+        "PREFLIGHT_QUEUE_VEHICLE_COMMANDS_QUEUE_SQS_URL": "COMMANDS_QUEUE_URL"
+      }
+    }
+  ]
+}

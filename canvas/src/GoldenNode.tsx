@@ -1,4 +1,4 @@
-import { NODE_STATE_LABEL } from "./localRun";
+import { nodeStateLabel } from "./localRun";
 import { NodeResizer, type NodeProps, type Node } from "@xyflow/react";
 import type { CanvasNodeData } from "./types";
 import { NODE_TYPE_LABELS } from "./goldenVocabulary";
@@ -246,7 +246,7 @@ function LocalStateChip({ run }: { run: NonNullable<CanvasNodeData["localRun"]> 
   return (
     <div data-testid="local-state-chip" data-state={run.state} title={run.message}
       style={{ fontSize: 11, margin: "2px 12px 6px", color, fontWeight: run.state === "failed" ? 600 : 400 }}>
-      {NODE_STATE_LABEL[run.state]}
+      {nodeStateLabel(run)}
     </div>
   );
 }

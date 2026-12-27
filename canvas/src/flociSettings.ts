@@ -31,13 +31,6 @@ export function endpointHint(raw: string): string {
   return "";
 }
 
-export function isLoopbackHost(raw: string): boolean {
-  try {
-    const h = new URL(raw.trim()).hostname.replace(/^\[|\]$/g, "");
-    return h === "localhost" || /^127\./.test(h) || h === "::1";
-  } catch { return false; }
-}
-
 export type CheckView = "ok" | "managed" | "address" | "unreachable" | "not_floci";
 
 // checkView names an outcome in one word for styling and tests.

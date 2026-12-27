@@ -10,6 +10,23 @@ Each generated `contracts/*.schema.json` carries its own version in `x-schema-ve
 stamped by `cmd/gen-contracts` — check that field against this file, not the other way
 around, since a schema file is regenerated output, not hand-edited.
 
+## No schema change — 2026-12-27 (local functions, apps that can be opened, sample code)
+
+**A local run** has `open`: for each app that can be opened, its node and its address on 127.0.0.1, with its other ports in `others`. A
+node has `function: true` when its linked code runs as a Lambda function and not in a container of its own.
+
+**`GET /samples`** is new. It lists the code that comes with Preflight for the parts of a template, as links that can be put on them.
+The answer has paths of this computer, so only the pages of the workspace may ask for it.
+
+**`POST /sessions/{id}/export/repo` and a local build** write an arrow from an event bus to a queue, a topic or a function as a rule with
+its target and permission, and an arrow from a queue to a queue as a redrive policy. Which events, and how many tries, are inputs. A bus
+that is fed by a service whose events go only to the default bus of the account has an entry in `omitted` that says so.
+
+**Reading Terraform**: a redrive policy that does not refer directly to a queue in the files is a stated connection that could not be
+checked. It was left out without a word before, so the summary finding about connections can change from `satisfied` to `not_assessable`.
+
+**Migration**: none for a document.
+
 ## No schema change — 2026-12-26 (more services in a local build and in the export)
 
 **A local run** has `notBuiltWhy` beside `notBuilt`: the reason for each service that the build leaves out, by its ID. A run from

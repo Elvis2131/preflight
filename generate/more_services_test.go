@@ -24,6 +24,10 @@ func TestGenerate_TheFleetSampleIsWrittenButForWhatHasNoCode(t *testing.T) {
 	if got, want := strings.Join(left, " "), "aws_service:iot-greengrass.vehicles aws_service:location-service.geofences"; got != want {
 		t.Errorf("left out: %s\nwant: %s", got, want)
 	}
+	// Location sends its events only to the default bus, and the drawing has it send them to one of its own.
+	if got, want := said(bundle, "aws_cloudwatch_event_bus.fleet"), "a rule on the default bus of the account that passes the events of Trackers and geofences (Location) on to this bus"; !strings.HasPrefix(got, want) {
+		t.Errorf("the bus still needs %q, want %q", got, want)
+	}
 }
 
 // Every type the generator can write has a local address. One without would be called at its real address, while all the
@@ -35,7 +39,7 @@ func TestGenerate_EveryTypeHasALocalAddress(t *testing.T) {
 	}
 	var seen int
 	for _, file := range files {
-		if strings.HasSuffix(file, "_test.go") {
+		if strings.HasSuffix(file, "_test.go") || file == "default_bus.go" { // it names services, and writes none
 			continue
 		}
 		src, err := os.ReadFile(file)
@@ -434,7 +438,6 @@ func TestGenerate_AServiceWithOnlyANameSaysWhatIsMissing(t *testing.T) {
 	for id, want := range map[string]string{
 		"alerts":   "a subscription for Jobs, and the permission that lets it send there",
 		"quiet":    "a subscription for whoever gets its messages. The drawing does not say who that is",
-		"bus":      "a rule for the events that go to Jobs. The drawing does not say which events those are",
 		"idle":     "a rule that sends its events on. The drawing has no arrow out of it",
 		"password": "its value. Set it in AWS after you deploy, so that it stands in no file",
 		"staff":    "an app client with a secret, a domain for its sign-in page, and a step in the listener of Front that sends people there. The drawing does not describe them",

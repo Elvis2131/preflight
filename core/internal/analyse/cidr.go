@@ -1,6 +1,6 @@
 // This file is PC-106: a pure (no I/O — ADR-004/NFR-1) CIDR allocator and validator,
 // ported from the reference project's engine/layout/cidrAllocator.ts as a first draft
-// (ADR-004: port, don't vendor), then re-verified against AWS's own VPC documentation
+// (ADR-004: port, don't vendor; MIT, its notice is in NOTICE), then re-verified against AWS's own VPC documentation
 // rather than trusted as ground truth (the reference repo has shipped correctness
 // bugs, per this ticket's own Conversation) — every numeric rule below is a parameter
 // (CIDRRules), sourced by the caller from providers/aws/cidr_rules.go's own real,

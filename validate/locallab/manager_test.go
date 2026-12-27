@@ -70,13 +70,14 @@ func (r *mgrRunner) count(name, sub string) int {
 	return n
 }
 
-// removed reports the container names `docker rm -f` was called on.
+// removed reports the containers that were removed together with the volume Docker made for them. The image of Floci asks for one
+// (/app/data), and without -v it stays on the computer, one for each environment.
 func (r *mgrRunner) removed() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []string
 	for _, c := range r.calls {
-		if c[0] == "docker" && c[1] == "rm" {
+		if c[0] == "docker" && c[1] == "rm" && slices.Contains(c, "-v") {
 			out = append(out, c[len(c)-1])
 		}
 	}
@@ -474,6 +475,7 @@ func TestManager_Live(t *testing.T) {
 	if m.Current() == first || m.Current().Endpoint == first.Endpoint {
 		t.Error("the swap did not move to a separate environment")
 	}
+	wait(PhaseTornDown, 1) // the old one goes after "ready"
 	if c := containers(); len(c) != 1 || !strings.HasSuffix(c[0], "-2") {
 		t.Errorf("after swap, containers = %v; want only generation 2", c)
 	}
@@ -731,7 +733,7 @@ type earlyStage struct {
 	began, ended chan struct{}
 }
 
-func (e *earlyStage) Prepare(ctx context.Context) func() {
+func (e *earlyStage) Prepare(ctx context.Context, _ StageEnv) func() {
 	close(e.began)
 	go func() { <-ctx.Done(); close(e.ended) }()
 	return func() { <-e.ended }

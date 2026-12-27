@@ -9,7 +9,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +22,7 @@ import (
 	"preflight/generate"
 	awsprovider "preflight/providers/aws"
 	"preflight/validate"
+	"preflight/validate/appbuild"
 	"preflight/validate/locallab"
 	"preflight/validate/pipeline"
 )
@@ -45,10 +48,19 @@ type labRunner struct {
 	mu    sync.Mutex
 	calls [][]string
 	addrs map[string]string
+	files map[string]string // what was in the folder of the last apply
 }
 
-func (r *labRunner) Run(_ context.Context, _ string, _ []string, out io.Writer, name string, args ...string) error {
+func (r *labRunner) Run(_ context.Context, dir string, _ []string, out io.Writer, name string, args ...string) error {
 	r.mu.Lock()
+	if name == "tofu" && args[0] == "apply" {
+		r.files = map[string]string{}
+		names, _ := filepath.Glob(filepath.Join(dir, "*_override.tf"))
+		for _, n := range names {
+			b, _ := os.ReadFile(n)
+			r.files[filepath.Base(n)] = string(b)
+		}
+	}
 	r.calls = append(r.calls, append([]string{name}, args...))
 	addrs := r.addrs
 	r.mu.Unlock()
@@ -103,7 +115,7 @@ func newService(t *testing.T, doc core.CanvasDocument) (*pipeline.Service, *labR
 		t.Fatal(err)
 	}
 	r := &labRunner{addrs: b.Addresses}
-	s := &pipeline.Service{Debounce: 30 * time.Millisecond, BuildRunner: nil, RunRunner: &dockerOK{}}
+	s := &pipeline.Service{Debounce: 30 * time.Millisecond, LastWord: time.Millisecond, BuildRunner: nil, RunRunner: &dockerOK{}}
 	s.NewLab = func(runID string, emit func(locallab.Event)) *locallab.Lab {
 		l := locallab.NewLab(runID, emit)
 		l.Runner, l.Port, l.StartTimeout = r, fakeFloci(t), 5*time.Second
@@ -274,6 +286,57 @@ func TestService_StopTearsDownAndForgetsTheSession(t *testing.T) {
 	}
 }
 
+// assessd follows an environment and is busy for a moment between two questions. When the runner ends, its last answer has to be
+// that the environment is gone: nobody is there afterwards, and the page would go on to show it as running.
+func TestService_CloseWaitsUntilWhoFollowsHasHeardTheEnd(t *testing.T) {
+	s, _ := newService(t, queueDoc())
+	s.LastWord = 0 // as the product has it
+	if err := s.Submit("s", pipeline.SubmitRequest{Canvas: queueDoc()}); err != nil {
+		t.Fatal(err)
+	}
+	evs := wait(t, s, "s", func(e []locallab.Event) bool { return has(e, locallab.PhaseReady) })
+	after, heard := evs[len(evs)-1].Seq, make(chan struct{})
+	asked := make(chan struct{})
+	go func() {
+		close(asked)
+		for {
+			got := s.Events(context.Background(), "s", after, 20*time.Second)
+			if got.Gone {
+				close(heard)
+				return
+			}
+			after = got.Next
+			time.Sleep(300 * time.Millisecond)
+		}
+	}()
+	<-asked
+	if err := s.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-heard:
+	case <-time.After(50 * time.Millisecond): // only for the goroutine to go on
+		t.Error("the runner ends before it said that the environment is gone")
+	}
+}
+
+// Nobody may be there any more: then it ends all the same, and soon.
+func TestService_CloseDoesNotWaitForWhoIsGone(t *testing.T) {
+	s, _ := newService(t, queueDoc())
+	s.LastWord = 200 * time.Millisecond
+	if err := s.Submit("s", pipeline.SubmitRequest{Canvas: queueDoc()}); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, s, "s", func(e []locallab.Event) bool { return has(e, locallab.PhaseReady) })
+	start := time.Now()
+	if err := s.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d < 200*time.Millisecond || d > 5*time.Second {
+		t.Errorf("it took %s", d)
+	}
+}
+
 func TestService_HTTP_RequiresTheRunnerHeaderAndJSON_AndRoundTrips(t *testing.T) {
 	s, _ := newService(t, queueDoc())
 	srv := httptest.NewServer(s.Handler())
@@ -376,4 +439,44 @@ func (noDocker) Run(_ context.Context, _ string, _ []string, _ io.Writer, name s
 		return exec.ErrNotFound
 	}
 	return nil
+}
+
+// A function with linked code is made from the image of that code, and the one without stays a stand-in. The person reads once why the
+// code does not run as a function in the local AWS that Preflight starts.
+func TestService_AFunctionWithCodeIsMadeFromItsImage(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM scratch\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc := queueDoc()
+	for _, id := range []string{"mine", "other"} {
+		doc.Nodes = append(doc.Nodes, core.CanvasNode{ID: id, Type: core.NodeTypeCompute, Label: strings.ToUpper(id[:1]) + id[1:], ServiceID: "aws_lambda_function", Capability: map[string]string{}})
+		doc.Edges = append(doc.Edges, core.CanvasEdge{ID: "jobs-" + id, Type: core.EdgeTypeRoutesTo, From: "jobs", To: id})
+	}
+	link := core.CanvasAppLink{Source: core.CanvasAppSource{Kind: "local", Path: dir}, Dockerfile: "Dockerfile"}
+	doc.Nodes[1].AppLink = &link
+	s, r := newService(t, doc)
+	s.BuildRunner = &dockerOK{}
+	if err := s.Submit("s1", pipeline.SubmitRequest{Canvas: doc}); err != nil {
+		t.Fatal(err)
+	}
+	evs := wait(t, s, "s1", func(e []locallab.Event) bool { return has(e, locallab.PhaseReady) })
+
+	got := r.files["zz_preflight_locallab_function_override.tf"]
+	if want := "image_uri = \"" + appbuild.ImageTag("mine", link) + "\""; !strings.Contains(got, want) || strings.Count(got, "resource ") != 1 {
+		t.Errorf("the lab applied\n%s\nwant one function with %s", got, want)
+	}
+	var notices []string
+	for _, e := range evs {
+		if e.Phase == locallab.PhaseNotice {
+			notices = append(notices, e.Message)
+		}
+	}
+	if len(notices) != 2 || !strings.HasPrefix(notices[0], "No queue or stream starts Other in the local environment.") ||
+		notices[1] != "Mine runs as a container and not as a function, because the local AWS that Preflight starts has no access to Docker. No queue or stream starts Mine, and the messages stay where they are." {
+		t.Errorf("the person reads %q", notices)
+	}
 }

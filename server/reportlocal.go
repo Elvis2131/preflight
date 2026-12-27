@@ -47,6 +47,23 @@ func describeFault(f LocalFault) string {
 	return f.Kind
 }
 
+// ranAsFunctions are the nodes whose linked code ran as a function and not in a container, as the newest build has it.
+func ranAsFunctions(events []RunEvent) map[string]bool {
+	out := map[string]bool{}
+	for _, e := range events {
+		if e.Lab == nil {
+			continue
+		}
+		if e.Lab.Step == "connect_apps" && (e.Lab.StepStatus == "running" || e.Lab.StepStatus == "skipped") {
+			clear(out) // a later build is at its apps
+		}
+		if e.Lab.Phase == "app_running" && e.Lab.NodeID != "" {
+			out[e.Lab.NodeID] = e.Lab.Service == functionType
+		}
+	}
+	return out
+}
+
 // BuildLocalRunSection assembles the section for a session. The second result is false when the
 // session never ran anything locally: the section is then omitted rather than shown empty.
 func (s *Store) BuildLocalRunSection(sessionID string) (core.ReportLocalRun, bool) {
@@ -195,6 +212,7 @@ func (s *Store) BuildLocalRunSection(sessionID string) (core.ReportLocalRun, boo
 			if reg, err := awsprovider.Load(); err == nil {
 				nodes := append([]core.CanvasNode(nil), doc.Nodes...)
 				sort.Slice(nodes, func(i, j int) bool { return nodes[i].ID < nodes[j].ID })
+				ran := ranAsFunctions(events)
 				for _, n := range nodes {
 					m, ok := reg[n.ServiceID]
 					if n.ServiceID == "" || !ok || m.LocalCoverage.AllowsLiveVerdict() {
@@ -205,10 +223,12 @@ func (s *Store) BuildLocalRunSection(sessionID string) (core.ReportLocalRun, boo
 						label = n.ID
 					}
 					why := "Configured locally but nothing runs behind it (api_only), so no traffic can be followed through it; the sandbox can test it."
-					switch m.LocalCoverage {
-					case "not_emulated":
+					switch {
+					case ran[n.ID] && n.AppLink != nil: // the newest design may have lost its code in a build that never got to its apps
+						why = "Its linked code ran as a function, but Preflight does not see it run, so no traffic can be followed through it; the sandbox can test it."
+					case m.LocalCoverage == "not_emulated":
 						why = "The local lab does not emulate it at all, so nothing about it was tested; the sandbox can."
-					case "":
+					case m.LocalCoverage == "":
 						why = "Nobody has checked yet what the local lab can do with it, so nothing about it counts as tested; the sandbox can test it."
 					}
 					sec.NotTested = append(sec.NotTested, core.ReportLocalNotTested{What: fmt.Sprintf("%s (%s)", label, n.ServiceID), Reason: why})

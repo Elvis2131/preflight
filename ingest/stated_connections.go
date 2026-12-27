@@ -1,10 +1,12 @@
 // This file reads the resources whose whole job is to join two services (an event source mapping, a topic
 // subscription). Which attributes name the two ends is provider data (states_connections in
 // providers/<cloud>/*.yaml), so nothing here names a resource type. What comes out is checked by
-// core.ReviewConnections and by nothing else: it is no part of the IR.
+// core.ReviewConnections and by nothing else: it is no part of the IR. The same goes for what a resource says about another one in a
+// value that cannot be read (failedMessages).
 package ingest
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -60,6 +62,35 @@ func (c connectionReader) read(r ParsedResource) []core.StatedConnection {
 		}
 	}
 	return out
+}
+
+// redriveArgument is where a queue names the one for its failed messages, inside a value.
+const redriveArgument = "redrive_policy"
+
+// failedMessages is the connection from a queue to the one for its failed messages, when nobody can read which that is. A policy that
+// refers to a queue of the bundle is an arrow (buildEdges). Any other one must not look the same as no policy.
+func (c connectionReader) failedMessages(r ParsedResource) (core.StatedConnection, bool) {
+	queue, isPart := c.nodes[r.Key()]
+	info, declared := r.AttrInfo[redriveArgument]
+	refers := slices.ContainsFunc(r.AttributeReferences[redriveArgument], func(ref ResourceRef) bool {
+		return c.byKey[ref.Key()].Type == r.Type
+	})
+	if !isPart || !declared || refers || info.Shape == ShapeLiteral && movesNothing(r.Attributes[redriveArgument]) {
+		return core.StatedConnection{}, false
+	}
+	id := r.Key() + "." + redriveArgument
+	return core.StatedConnection{ID: id, From: core.StatedEnd{Name: queue.ID, Service: queue.Service}, To: core.StatedEnd{Name: id}, Purpose: core.PurposeEvent,
+		Problem:    redriveArgument + ": it does not refer directly to a queue in these files, so which queue gets the messages that keep failing is not known",
+		Provenance: core.NewProvenance(core.KindStated, sourceRef(r))}, true
+}
+
+// movesNothing reports whether a redrive policy is null, empty or names no queue.
+func movesNothing(policy any) bool {
+	text, _ := policy.(string)
+	var says struct {
+		To string `json:"deadLetterTargetArn"`
+	}
+	return blank(text) || json.Unmarshal([]byte(text), &says) == nil && blank(says.To)
 }
 
 // target is an attachment to a load balancer's target group that gave no edge.
@@ -134,7 +165,7 @@ func (c connectionReader) end(r ParsedResource, at attributeSource, e providers.
 			"it references " + ref.Key() + ", which is not in this bundle"
 	}
 	if attribute, standsFor := e.Through[ref.ResourceType]; standsFor && standIns < maxStandIns {
-		return c.end(target, attributeSource{r: target}, providers.ConnectionEnd{Attribute: attribute, Through: e.Through}, standIns+1)
+		return c.end(target, attributeSource{r: target}, providers.ConnectionEnd{Attribute: attribute, Through: e.Through, Service: e.Service}, standIns+1)
 	}
 	if n, ok := c.nodes[ref.Key()]; ok {
 		return core.StatedEnd{Name: n.ID, Service: n.Service}, ""

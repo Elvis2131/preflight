@@ -127,7 +127,7 @@ func typeOf(addr string) string {
 var emitters = map[string]emitter{
 	"aws_route53_record":  {inputs: []requiredInput{{Arg: "zone_id", Type: "string"}, {Arg: "name", Type: "string"}}, rawArgs: []string{"name", "type"}, structure: dnsRecord},
 	"aws_lambda_function": {inputs: []requiredInput{{Arg: "function_name", Type: "string"}, {Arg: "filename", Type: "string"}, {Arg: "handler", Type: "string"}, {Arg: "runtime", Type: "string"}}, structure: serviceStructure["aws_lambda_function"]},
-	"aws_sqs_queue":       {inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: queueTriggers, lacks: failedMessages},
+	"aws_sqs_queue":       {inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: queue, lacks: failedMessages},
 	"aws_s3_bucket":       {writes: []string{bucketEncryption}, structure: bucket, lacks: bucketEvents},
 	"aws_dynamodb_table": {
 		inputs:      []requiredInput{{Arg: "name", Type: "string"}, {Arg: "hash_key", Type: "string"}, {Arg: "billing_mode", Type: "string"}},
@@ -179,7 +179,7 @@ var emitters = map[string]emitter{
 		sizing:    map[string]string{"instance_type": inAnnotation, "count": inAnnotation, "task_cpu": inAnnotation, "task_memory": inAnnotation},
 	},
 	firewallService: {writes: []string{defaultAction}, structure: webFirewall, lacks: firewallRules},
-	"aws_sns_topic": {lacks: subscriptions},
+	topicService:    {structure: topicSenders, lacks: subscriptions},
 
 	// Services that the provider data does not map (named.go, streams.go, devices.go).
 	"aws_secretsmanager_secret": {node: core.NodeTypeIdentity, lacks: secretValue},
@@ -195,7 +195,7 @@ var emitters = map[string]emitter{
 	},
 	deliveryService:                      {node: core.NodeTypeQueueStream, inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: delivery, leaveOut: deliversElsewhere},
 	"aws_kinesisanalyticsv2_application": {node: core.NodeTypeCompute, inputs: []requiredInput{{Arg: "name", Type: "string"}, {Arg: "runtime_environment", Type: "string"}}, structure: flink, lacks: flinkNeeds},
-	"aws_cloudwatch_event_bus":           {node: core.NodeTypeQueueStream, inputs: []requiredInput{{Arg: "name", Type: "string"}}, lacks: eventRules},
+	busService:                           {node: core.NodeTypeQueueStream, inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: passesEventsOn, lacks: eventRules},
 	iotService:                           {node: core.NodeTypeExternalDependency, resource: topicRule, inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: deviceMessages, leaveOut: devicesWithoutRule, lacks: devices},
 }
 

@@ -319,6 +319,9 @@ blocking and restoring a journey by changing a security group rule.
 - **`src/toFix.ts`**, **`src/whatBreaks.ts`**, **`src/nextStep.ts`** — what there is to do after a test, what a
   failure did in one sentence, and the next step while drawing. Each puts the server's answers in an order and into
   words. None of them decides one.
+- **`src/sampleCode.ts`** — which parts of the design have no code yet and get some from the server's samples
+  (`GET /samples`), matched by id and by service. The local panel links all of them in one press, the settings of a part
+  only its own; one Undo takes it back, and a link that is there is never replaced.
 - **`src/api.ts`** — the ONLY place this app calls assessd's HTTP routes (PC-88): thin
   `fetch` wrappers around routes such as `POST /sessions/{id}/test`, `POST /canvas/derive`
   and `POST /simulate` — no fault logic of its own, matching this

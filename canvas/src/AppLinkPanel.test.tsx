@@ -23,6 +23,13 @@ describe("app link panel states (PC-168)", () => {
     expect(render(link, { status: "built", image: "i" })).toContain("Image built");
     expect(render(link, { status: "building" })).toContain("Building");
   });
+  it("offers the sample code for a part that has no code, and only there", () => {
+    const offered = (l?: AppLink, editable = true) => renderToStaticMarkup(<AppLinkPanel link={l} editable={editable} onUseSample={() => {}} onChange={() => {}} />).includes("Use the sample code");
+    expect(offered()).toBe(true);
+    expect(offered(link)).toBe(false);
+    expect(offered(undefined, false)).toBe(false);
+    expect(render()).not.toContain("sample code");
+  });
   it("treats an unlinked box as neutral: not an error and not a failure", () => {
     const html = render(undefined);
     expect(html).toContain('data-state="unlinked"');

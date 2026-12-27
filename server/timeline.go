@@ -17,6 +17,7 @@ package server
 import (
 	"fmt"
 	"maps"
+	"net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -49,6 +50,13 @@ type LabEvent struct {
 	Image      string              `json:"image,omitempty"`
 	LogTail    []string            `json:"logTail,omitempty"`
 	Missing    []LabMissingInput   `json:"missing,omitempty"`
+	Ports      []LabAppPort        `json:"ports,omitempty"`
+}
+
+// LabAppPort mirrors locallab.AppPort.
+type LabAppPort struct {
+	Port int    `json:"port"`
+	URL  string `json:"url"`
 }
 
 // LabMissingInput mirrors locallab.MissingInput.
@@ -229,11 +237,26 @@ const (
 // (untried_locally in the provider data), so the refusal is no verdict on the design. The parts stand under it (Nodes).
 const leftOutMeans = "The local AWS did not create everything. The rest of the design is built. Preflight had not tried these parts there before, so this does not mean that something is wrong with your design. The export as code still has them."
 
+// functionType is the Service of an app_running event of code that runs as a function (validate/locallab.FunctionType).
+const functionType = "aws_lambda_function"
+
 // NodeState is what to show on one canvas box.
 type NodeState struct {
 	State   string       `json:"state"` // "waiting", "building", "ready", "failed", NodeLeftOut, NodePartly
 	Message string       `json:"message,omitempty"`
 	Failure *StepFailure `json:"failure,omitempty"`
+	// Function: its linked code runs as a function, and not in a container of its own. Message says what starts it.
+	Function bool `json:"function,omitempty"`
+
+	ports []LabAppPort
+}
+
+// OpenApp is an app of the local environment that can be opened in the browser of this computer: the port to open, and
+// the others that its image names.
+type OpenApp struct {
+	NodeID string       `json:"nodeId"`
+	URL    string       `json:"url"`
+	Others []LabAppPort `json:"others,omitempty"`
 }
 
 // Timeline is the whole projection.
@@ -251,6 +274,8 @@ type Timeline struct {
 	Notices []string `json:"notices"`
 	// HasEnvironment: a finished environment exists (this run's, or the kept previous one).
 	HasEnvironment bool `json:"hasEnvironment"`
+	// Open are the apps of that environment that can be opened.
+	Open []OpenApp `json:"open,omitempty"`
 	// NotBuilt are the services of the design that are not part of the local environment, and NotBuiltWhy the reason for each.
 	NotBuilt    []string          `json:"notBuilt,omitempty"`
 	NotBuiltWhy map[string]string `json:"notBuiltWhy,omitempty"`
@@ -543,6 +568,10 @@ func applyLab(t *Timeline, e *LabEvent, at time.Time,
 	case "app_running":
 		if e.NodeID != "" {
 			setNode(e.NodeID, "ready", e.Message)
+			if n := t.Nodes[e.NodeID]; n.State == "ready" {
+				n.ports, n.Function = e.Ports, e.Service == functionType
+				t.Nodes[e.NodeID] = n
+			}
 		}
 		line(stepOf(e, "connect_apps"), at, e.NodeID, e.Message, "ok")
 	case "app_failed":
@@ -760,6 +789,13 @@ func finishRun(t *Timeline) {
 			}
 		}
 	}
+	if t.HasEnvironment {
+		for _, id := range slices.Sorted(maps.Keys(t.envNodes)) {
+			if ports := onThisComputer(t.envNodes[id].ports); len(ports) > 0 {
+				t.Open = append(t.Open, OpenApp{NodeID: id, URL: ports[0].URL, Others: ports[1:]})
+			}
+		}
+	}
 	// What a build that ended without an environment had created is gone. The boxes show what is there:
 	// the environment before it, and what failed.
 	if t.Status == RunFailed || t.Status == RunCancelled {
@@ -778,6 +814,17 @@ func finishRun(t *Timeline) {
 	for i := range t.Steps {
 		sort.SliceStable(t.Steps[i].Detail, func(a, b int) bool { return t.Steps[i].Detail[a].At.Before(t.Steps[i].Detail[b].At) })
 	}
+}
+
+// onThisComputer keeps the addresses a browser on this computer may be sent to. The runner gives no others.
+func onThisComputer(ports []LabAppPort) []LabAppPort {
+	var out []LabAppPort
+	for _, p := range ports {
+		if u, err := url.Parse(p.URL); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.User == nil && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost") {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // applyHistory adds estimates: the median of earlier real durations, only when there are some.

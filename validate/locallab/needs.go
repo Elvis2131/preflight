@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"preflight/applyerr"
+	awsprovider "preflight/providers/aws"
 )
 
 // NeedsTimeout is how long the whole check may take.
@@ -58,6 +59,22 @@ type Need struct {
 type NeedsResult struct {
 	OS    string `json:"os"` // runtime.GOOS of this computer: what to do differs
 	Needs []Need `json:"needs"`
+	// EngineOnLinux is only looked at for apps with a Floci server on this computer (func EngineOnLinux).
+	EngineOnLinux bool `json:"engineOnLinux,omitempty"`
+}
+
+// EngineOnLinux reports whether the apps run with Docker Engine on Linux and not with Docker Desktop: there a container
+// does not reach what this computer has on 127.0.0.1. goos is runtime.GOOS. Docker that does not answer is not that.
+func EngineOnLinux(ctx context.Context, runner Runner, goos string) bool {
+	if goos != "linux" {
+		return false // Docker runs in a machine of its own there, whoever made it
+	}
+	var out bytes.Buffer
+	if err := runner.Run(ctx, "", nil, &out, "docker", "info", "--format", "{{.OperatingSystem}}"); err != nil {
+		return false
+	}
+	system := strings.TrimSpace(out.String())
+	return system != "" && !strings.Contains(system, "Docker Desktop")
 }
 
 // CheckNeeds asks. runner, client and tofuBin may be zero.
@@ -94,6 +111,10 @@ func CheckNeeds(ctx context.Context, runner Runner, client *http.Client, tofuBin
 			return serverNeed(ctx, client, req.ExternalEndpoint)
 		},
 	}
+	engine := make(chan bool, 1)
+	go func() {
+		engine <- external && req.Apps && awsprovider.FlociEndpointIsLoopback(req.ExternalEndpoint) && EngineOnLinux(ctx, runner, runtime.GOOS)
+	}()
 	found := make([]chan *Need, len(checks))
 	for i, check := range checks {
 		found[i] = make(chan *Need, 1)
@@ -104,6 +125,10 @@ func CheckNeeds(ctx context.Context, runner Runner, client *http.Client, tofuBin
 		if n := <-ch; n != nil {
 			out.Needs = append(out.Needs, *n)
 		}
+	}
+	select {
+	case out.EngineOnLinux = <-engine:
+	case <-ctx.Done():
 	}
 	return out
 }

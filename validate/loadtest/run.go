@@ -195,7 +195,7 @@ func Start(parent context.Context, d Deps, runID, nodeID string, plan Plan, app 
 	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
 	l := &Live{agg: NewAggregator(now), cancel: cancel}
 	l.res = Result{RunID: runID, NodeID: nodeID, Status: Running, Plan: plan, Pattern: pattern, Label: MeasuredLabel, StartedAt: now,
-		Samples: []Sample{}, Provenance: core.NewFunctionalObservation("validate/loadtest", core.Rung1TopologyReplica)}
+		Check: GeneratorCheck{Reasons: []string{}}, Samples: []Sample{}, Provenance: core.NewFunctionalObservation("validate/loadtest", core.Rung1TopologyReplica)}
 	go l.run(ctx, d, runID, plan, appPort, pattern, declaredConnLimit)
 	return l, nil
 }
@@ -208,9 +208,6 @@ func (l *Live) run(ctx context.Context, d Deps, runID string, plan Plan, appPort
 		_ = d.Runner.Run(bg, "", d.Env, io.Discard, d.DockerBin, "rm", "-f", gen)
 		totals := l.agg.Totals()
 		avg, peak := l.agg.GeneratorCPU()
-		l.mu.Lock()
-		l.res.Status, l.res.Error = st, errMsg
-		l.mu.Unlock()
 		check := SelfCheck(totals, avg, peak, avg > 0)
 		appAvg := 0.0
 		if ss := l.agg.Samples(); len(ss) > 0 {
@@ -225,7 +222,9 @@ func (l *Live) run(ctx context.Context, d Deps, runID string, plan Plan, appPort
 				appAvg /= float64(n)
 			}
 		}
+		// All at once: who asks stops at the first answer that is not "running", so that one has to have the result.
 		l.mu.Lock()
+		l.res.Status, l.res.Error = st, errMsg
 		l.res.Check = check
 		l.res.Costs = MeasuredCosts(totals, plan, check, appAvg)
 		if st == Done && pattern != "" || (st == Done && pattern == "") {

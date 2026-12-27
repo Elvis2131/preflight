@@ -120,6 +120,8 @@ var failureText = map[string]failureWords{
 	"docker_refused":     {"Docker refused Preflight during the build.", "See whether Docker is paused or asks for something, then " + tryAgain + ".", NextRetry},
 	"build_failed":       {"Docker could not build the app.", "The details are the end of the build log. Correct the app, then " + tryAgain + ".", NextRetry},
 	"start_failed":       {"The app was built, but it did not start.", "Look at the details, correct the app, then " + tryAgain + ".", NextRetry},
+	"function_failed": {"The app was built, but your Floci server could not set it up as a function.",
+		"Press Build locally to try again. The details are what the server answered.", NextRetry},
 }
 
 // refusedByLocalAWS is an apply error without words of its own.

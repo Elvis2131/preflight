@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -134,6 +135,42 @@ func TestCheckNeeds_OwnFlociServer_DockerOnlyForApps(t *testing.T) {
 	if !reflect.DeepEqual(codesOf(got), []string{CodeServerSilent}) || !strings.Contains(got.Needs[0].Output, "connection refused") {
 		t.Errorf("an address where nothing listens: %+v", got.Needs)
 	}
+}
+
+// Whether a container reaches 127.0.0.1 of this computer depends on whose Docker it is. What does not answer is not taken
+// for Docker Engine.
+func TestEngineOnLinux(t *testing.T) {
+	for _, c := range []struct {
+		goos, system string
+		want         bool
+	}{{"linux", "Ubuntu 24.04.3 LTS", true}, {"linux", "Docker Desktop", false}, {"linux", "", false}, {"darwin", "Ubuntu 24.04.3 LTS", false}, {"windows", "Ubuntu 24.04.3 LTS", false}} {
+		if got := EngineOnLinux(context.Background(), systemRunner(c.system), c.goos); got != c.want {
+			t.Errorf("%s with %q = %v, want %v", c.goos, c.system, got, c.want)
+		}
+	}
+	stopped := &toolRunner{do: map[string]func(context.Context) error{"docker": says("Cannot connect to the Docker daemon")}}
+	if EngineOnLinux(context.Background(), stopped, "linux") {
+		t.Error("a Docker that does not answer was taken for Docker Engine")
+	}
+	// The answer to P1 has it, for a server on this computer and an app that needs it.
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	for apps, want := range map[bool]bool{true: runtime.GOOS == "linux", false: false} {
+		if got := CheckNeeds(context.Background(), systemRunner("Ubuntu 24.04.3 LTS"), nil, "", NeedsRequest{ExternalEndpoint: srv.URL, Apps: apps}); got.EngineOnLinux != want {
+			t.Errorf("apps %v: engineOnLinux = %v, want %v", apps, got.EngineOnLinux, want)
+		}
+	}
+}
+
+// systemRunner is a Docker that runs on this system.
+type systemRunner string
+
+func (s systemRunner) Run(_ context.Context, _ string, _ []string, out io.Writer, name string, args ...string) error {
+	if name == "docker" && args[0] == "info" {
+		_, err := io.WriteString(out, string(s)+"\n")
+		return err
+	}
+	return nil
 }
 
 // Real processes that hang, with a child that keeps the output open: the answer still comes in time.

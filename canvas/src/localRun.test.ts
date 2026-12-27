@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { LocalNeed, StepFailure, Timeline, TimelineStep } from "./api";
-import { finishedTransition, formatDuration, mainAction, namesWithKind, statusLine, stepTiming } from "./localRun";
+import { finishedTransition, formatDuration, mainAction, namesWithKind, nodeStateLabel, onThisComputer, statusLine, stepTiming } from "./localRun";
 
 const step = (over: Partial<TimelineStep>): TimelineStep => ({ id: "x", label: "X", status: "waiting", detail: [], ...over });
 const run = (over: Partial<Timeline>): Timeline => ({ generation: 1, status: "idle", pendingChanges: false, steps: [], nodes: {}, notices: [], hasEnvironment: false, ...over });
+
+describe("onThisComputer", () => {
+  it("lets only a web address on this computer become a link", () => {
+    for (const url of ["http://127.0.0.1:55001", "https://localhost:8443/x"]) expect(onThisComputer(url)).toBe(true);
+    for (const url of ["http://example.com", "http://127.0.0.1.example.com", "http://127.0.0.1@example.com", "http://user@127.0.0.1", "javascript:alert(1)", "file:///etc/hosts", "http://0.0.0.0:80", ""]) expect(onThisComputer(url)).toBe(false);
+  });
+});
 
 describe("formatDuration", () => {
   it("says seconds, then minutes", () => {
@@ -69,6 +76,14 @@ describe("namesWithKind", () => {
   it("adds the kind only where two services have one name", () => {
     const name = namesWithKind([{ id: "a", name: "Private", kind: "Network ACL" }, { id: "b", name: "Private", kind: "Route table" }, { id: "c", name: "Web", kind: "Security group" }]);
     expect([name("a"), name("b"), name("c"), name("gone")]).toEqual(["Private (Network ACL)", "Private (Route table)", "Web", undefined]);
+  });
+});
+
+describe("nodeStateLabel", () => {
+  it("tells code that runs as a function from an app that runs", () => {
+    expect(nodeStateLabel({ state: "ready", function: true })).toBe("Running as a function");
+    expect(nodeStateLabel({ state: "ready" })).toBe("Running locally");
+    expect(nodeStateLabel({ state: "failed", function: true })).toBe("Not built");
   });
 });
 

@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Runs the vehicles of the fleet tracking sample, or the check, against the design that Preflight built on this computer.
+set -euo pipefail
+
+usage() {
+  cat <<'END'
+Usage: samples/fleet-tracking/fleet drive | check | stop
+
+  drive    starts vehicles that drive around a city, in the background, and says where the live map is
+  check    sends one vehicle of its own through the whole system and says for each step whether it works
+  stop     parks the vehicles and stops them
+
+  --vehicles N    how many vehicles (drive only, 6 when left out)
+  --wait N        how many seconds to wait for each step (check only, 60 when left out)
+  --aws URL       where Floci is, such as http://localhost:4566
+  --region NAME   the Region the design was built in
+  --api URL       where the fleet API is, such as http://127.0.0.1:55001
+
+Without --aws, --region and --api they come from the container of the fleet services that Preflight started.
+END
+}
+
+fail() { echo "fleet: $*" >&2; exit 1; }
+
+# The name of the container and of the image.
+name="${FLEET_NAME:-fleet-tracking-vehicles}"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+what="${1:-}"
+case "$what" in
+  drive | check | stop) shift ;;
+  -h | --help | help) usage; exit 0 ;;
+  *) usage >&2; exit 2 ;;
+esac
+
+aws="" region="" api="" vehicles="" wait=""
+while [ $# -gt 0 ]; do
+  [ $# -ge 2 ] || fail "$1 needs a value. See fleet --help."
+  case "$1" in
+    --aws) aws="${2%/}" ;;
+    --region) region="$2" ;;
+    --api) api="${2%/}" ;;
+    --vehicles) vehicles="$2" ;;
+    --wait) wait="$2" ;;
+    *) fail "there is no option $1. See fleet --help." ;;
+  esac
+  shift 2
+done
+[ -z "$vehicles" ] || [ "$what" = drive ] || fail "--vehicles goes with drive."
+[ -z "$wait" ] || [ "$what" = check ] || fail "--wait goes with check."
+
+command -v docker >/dev/null || fail "Docker is not installed. The vehicles run in a container."
+docker info >/dev/null 2>&1 || fail "Docker is not running. Start it and try again."
+
+if [ "$what" = stop ]; then
+  if [ -z "$(docker ps -aq --filter "name=^/$name\$")" ]; then
+    echo "No vehicles are driving."
+    exit 0
+  fi
+  echo "The vehicles pull over. That takes ten seconds at the most."
+  docker stop -t 20 "$name" >/dev/null
+  docker rm "$name" >/dev/null
+  echo "The vehicles are parked."
+  exit 0
+fi
+
+# --- What Preflight started ---------------------------------------------------------------------------------------------
+
+services="$(docker ps -q --filter label=preflight.node=aws_eks_cluster.services)"
+if [ "$(echo "$services" | wc -w)" -gt 1 ]; then
+  [ -n "$api" ] && [ -n "$aws" ] && [ -n "$region" ] ||
+    fail "the fleet services run more than once. Name the one you mean with --api, --aws and --region."
+  services=""
+fi
+
+# The value of a variable in the container of the fleet services.
+variable() { docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$services" | sed -n "s/^$1=//p"; }
+
+# The address on this computer of a port in a container, or nothing.
+published() { docker port "$1" "$2/tcp" 2>/dev/null | sed -nE 's#^(127\.0\.0\.1|0\.0\.0\.0):#http://127.0.0.1:#p' | head -n 1 || true; }
+
+if [ -n "$services" ]; then
+  [ -n "$api" ] || api="$(published "$services" 8080)"
+  [ -n "$region" ] || region="$(variable AWS_REGION)"
+  if [ -z "$aws" ]; then
+    aws="$(variable AWS_ENDPOINT_URL)"
+    case "$aws" in
+      http://floci:*)  # a name on Docker's network. Look for the container behind it, and for its address on this computer
+        aws=""
+        for network in $(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "$services"); do
+          for container in $(docker ps -q --filter "network=$network"); do
+            [ -n "$aws" ] || aws="$(published "$container" 4566)"
+          done
+        done
+        ;;
+      *) aws="${aws/host.docker.internal/127.0.0.1}" ;;
+    esac
+  fi
+fi
+
+[ -n "$aws" ] || fail "no Floci was found. Build the design with its sample code in Preflight first, or say where it is with --aws and --region."
+[ -n "$region" ] || fail "say in which Region the design was built, with --region."
+[ "$what" = drive ] || [ -n "$api" ] || fail "the fleet services have no address on this computer. Say where the fleet API is with --api."
+
+# --- The vehicles -------------------------------------------------------------------------------------------------------
+
+echo "Building the image of the vehicles. The first time takes a minute."
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+docker build --quiet --file "$here/vehicles/Dockerfile" --tag "$name" "$here" >"$log" 2>&1 || { cat "$log" >&2; fail "the image could not be built."; }
+
+# This computer has another name inside a container. On Linux the container shares the network of the computer instead.
+if [ "$(uname)" = Linux ]; then
+  network=(--network host)
+  inside() { echo "$1"; }
+else
+  network=()
+  inside() { echo "$1" | sed -E 's#//(localhost|127\.0\.0\.1)([:/]|$)#//host.docker.internal\2#'; }
+fi
+
+run() {
+  docker run --name "$name$1" --security-opt no-new-privileges ${network[@]+"${network[@]}"} \
+    --env AWS_ENDPOINT_URL="$(inside "$aws")" --env AWS_REGION="$region" --env FLEET_API="$(inside "$api")" \
+    --env AWS_ACCESS_KEY_ID=test --env AWS_SECRET_ACCESS_KEY=test "${@:2}"
+}
+
+if [ "$what" = check ]; then
+  run "-check-$$" --rm "$name" python check.py ${wait:+--wait "$wait"}
+  exit
+fi
+
+docker rm --force "$name" >/dev/null 2>&1 || true
+run "" --detach "$name" python drive.py ${vehicles:+--vehicles "$vehicles"} >/dev/null
+sleep 2
+if [ "$(docker inspect --format '{{.State.Running}}' "$name")" != true ]; then
+  docker logs "$name" >&2
+  docker rm "$name" >/dev/null
+  fail "the vehicles did not start."
+fi
+echo "${vehicles:-6} vehicles are driving. They go on until you run: fleet stop"
+[ -z "$api" ] || echo "The live map: $api"

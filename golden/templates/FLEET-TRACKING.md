@@ -4,6 +4,8 @@ A sample of a larger distributed system: vehicles send their positions all day, 
 plan jobs and send commands back, and people are warned when something happens. It has 28 services and 36 connections, two
 zones and one Region. Open it from the list of samples as **Fleet tracking platform**.
 
+Code for five of its boxes, and vehicles that drive around, are in [samples/fleet-tracking](../../samples/fleet-tracking/README.md).
+
 The main flows. The drawing also has the two queues for alerts and commands that failed, the database password, and the
 connections from the position writer to the telemetry that failed and from the fleet services to Location and the alert history.
 

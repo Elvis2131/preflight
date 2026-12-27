@@ -220,6 +220,80 @@ func TestChangedCode_AnArrowStaysWithTheResourceThatStillSaysIt(t *testing.T) {
 	}
 }
 
+// A rule, what it sends to, and the queue for failed messages, in code that a person has changed since.
+func TestChangedCode_MessagesThatFlowOnTheirOwn(t *testing.T) {
+	const rule, target = "aws_cloudwatch_event_rule", "aws_cloudwatch_event_target"
+	doc := drawing([]core.CanvasNode{bus("shop"), openQueue("jobs"), openQueue("failed"), openQueue("spare"), part("fn", "aws_lambda_function", "Fn"), dnsPart(), tablePart("store", "Store")},
+		line("to-jobs", core.EdgeTypeReadsWrites, "shop", "jobs"), line("to-fn", core.EdgeTypeReadsWrites, "shop", "fn"),
+		line("fails", core.EdgeTypeReadsWrites, "jobs", "failed"), line("stores", core.EdgeTypeReadsWrites, "fn", "store"))
+	all := []string{"to-jobs", "to-fn", "fails", "stores"}
+	both := func(edits ...func(string) string) func(string) string {
+		return func(main string) string {
+			for _, edit := range edits {
+				main = edit(main)
+			}
+			return main
+		}
+	}
+	const failedArn = `deadLetterTargetArn = aws_sqs_queue\.failed\.arn`
+	const unreadPolicy = "jobs > aws_sqs_queue.jobs.redrive_policy"
+	redrive := regexp.MustCompile(`(?s)  redrive_policy = jsonencode\(\{.*?\}\)\n`)
+	for name, tc := range map[string]struct {
+		edit   func(string) string
+		gone   []string
+		new    string // an arrow that the code says and the drawing did not
+		stated string // a connection that is read from the code without an arrow
+		unread string
+	}{
+		"nothing": {},
+		"a rule and its target": {both(withoutResource(t, rule+".shop_jobs"), withoutResource(t, target+".shop_jobs"), withoutResource(t, "aws_sqs_queue_policy.jobs")),
+			[]string{"to-jobs"}, "", "", ""},
+		"a target for another queue": {swap(t, regexp.MustCompile(`arn( +)= aws_sqs_queue\.jobs\.arn\n\}`), "arn = aws_sqs_queue.spare.arn\n}"),
+			[]string{"to-jobs"}, "", "shop > spare", ""},
+		"other names": {both(swap(t, regexp.MustCompile(`resource "`+target+`" "shop_jobs"`), `resource "`+target+`" "mine"`), swap(t, regexp.MustCompile(`resource "`+target+`" "shop_fn"`), `resource "`+target+`" "too"`)),
+			nil, "", "", ""},
+		"a target that takes the bus from its rule": {swap(t, regexp.MustCompile(`event_bus_name = aws_cloudwatch_event_bus\.shop\.name\n  rule( +)= aws_cloudwatch_event_rule\.shop_jobs\.name`),
+			"event_bus_name = aws_cloudwatch_event_rule.shop_jobs.event_bus_name\n  rule = aws_cloudwatch_event_rule.shop_jobs.name"), nil, "", "", ""},
+		"no queue for failed messages":      {swap(t, redrive, ""), []string{"fails"}, "", "", ""},
+		"another queue for failed messages": {swap(t, regexp.MustCompile(failedArn), "deadLetterTargetArn = aws_sqs_queue.spare.arn"), []string{"fails"}, "aws_sqs_queue.jobs->aws_sqs_queue.spare", "", ""},
+		// Messages still go somewhere, and nobody can read where. That is not a queue without a policy.
+		"the queue for failed messages in a local": {both(swap(t, regexp.MustCompile(failedArn), "deadLetterTargetArn = local.dlq"), func(main string) string {
+			return main + "\nlocals {\n  dlq = aws_sqs_queue.failed.arn\n}\n"
+		}), []string{"fails"}, "", unreadPolicy, ""},
+		"the queue for failed messages in a variable": {swap(t, regexp.MustCompile(failedArn), "deadLetterTargetArn = var.dlq"), []string{"fails"}, "", unreadPolicy, ""},
+		"the queue for failed messages by its ARN":    {swap(t, regexp.MustCompile(failedArn), `deadLetterTargetArn = "arn:aws:sqs:us-east-1:111122223333:failed"`), []string{"fails"}, "", unreadPolicy, ""},
+		"a queue for failed messages that is not in the files": {swap(t, regexp.MustCompile(failedArn), "deadLetterTargetArn = aws_sqs_queue.elsewhere.arn"),
+			[]string{"fails"}, "aws_sqs_queue.jobs->aws_sqs_queue.elsewhere", unreadPolicy, ""},
+		"the whole policy in a variable": {swap(t, redrive, "  redrive_policy = var.p\n"), []string{"fails"}, "", unreadPolicy, ""},
+		"a rule nobody drew": {func(main string) string {
+			return main + "\nresource \"" + rule + "\" \"mine\" {\n  event_bus_name = aws_cloudwatch_event_bus.shop.name\n  event_pattern = jsonencode({ source = [\"orders\"] })\n}\n" +
+				"\nresource \"" + target + "\" \"mine\" {\n  event_bus_name = aws_cloudwatch_event_bus.shop.name\n  rule = aws_cloudwatch_event_rule.mine.name\n  arn = aws_sqs_queue.spare.arn\n}\n"
+		}, nil, "", "shop > spare", rule + ".mine"},
+	} {
+		got := reingested(t, doc, awsRegistry(t), tc.edit)
+		for _, id := range all {
+			if has := slices.Contains(arrows(got), id); has == slices.Contains(tc.gone, id) {
+				t.Errorf("%s: %s is there = %v", name, id, has)
+			}
+		}
+		if len(arrows(got)) != len(all)-len(tc.gone)+min(len(tc.new), 1) || tc.new != "" && !slices.Contains(arrows(got), tc.new) {
+			t.Errorf("%s: the arrows are %v", name, arrows(got))
+		}
+		var stated []string
+		for _, s := range got.StatedConnections {
+			if !slices.ContainsFunc(got.IR.Edges, func(e core.Edge) bool { return e.From == s.From.Name && e.To == s.To.Name }) {
+				stated = append(stated, s.From.Name+" > "+s.To.Name)
+			}
+		}
+		if strings.Join(stated, " ") != tc.stated {
+			t.Errorf("%s: read beside the arrows are %v, want %q", name, stated, tc.stated)
+		}
+		if unread(got) != tc.unread {
+			t.Errorf("%s: said to be unread are %q, want %q", name, unread(got), tc.unread)
+		}
+	}
+}
+
 // "You can protect the following resource types: [...] Application Load Balancer" (AWS WAF Developer Guide, waf-chapter.html)
 func TestChangedCode_AFirewallDoesNotCountForALoadBalancerThatCannotHaveOne(t *testing.T) {
 	registry := awsRegistry(t)

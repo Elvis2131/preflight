@@ -431,14 +431,19 @@ func TestTriggerOverrides_TheStandInTakesNoMessages(t *testing.T) {
 	if got := triggerOverrides(map[string][]byte{"main.tf": []byte("resource \"aws_sqs_queue\" \"q\" {}\n")}); got != nil {
 		t.Errorf("a design without a trigger gets %s", got)
 	}
+	// One that reads a stream gets as many records at once as on AWS, where a queue has another number.
+	got = string(triggerOverrides(map[string][]byte{"main.tf": []byte("resource \"aws_lambda_event_source_mapping\" \"q_fn\" {\n  event_source_arn = aws_sqs_queue.q.arn\n}\nresource \"aws_lambda_event_source_mapping\" \"s_fn\" {\n  event_source_arn = aws_kinesis_stream.s.arn\n}\n")}))
+	if want := "\"s_fn\" {\n  enabled = false\n  batch_size = 100\n}"; !strings.Contains(got, want) || strings.Count(got, "batch_size") != 1 {
+		t.Errorf("got\n%s\nwant %s and nothing about the queue", got, want)
+	}
 
 	// And the person is told, by the names of the drawing.
 	files := map[string][]byte{"main.tf": []byte("# preflight:node q\nresource \"aws_sqs_queue\" \"q\" {}\nresource \"aws_lambda_event_source_mapping\" \"q_fn\" {\n  event_source_arn = aws_sqs_queue.q.arn\n  function_name = aws_lambda_function.fn.arn\n}\n# preflight:node fn\nresource \"aws_lambda_function\" \"fn\" {}\n"),
 		"preflight.tf": []byte("locals {\n  preflight = {\n    nodes = { \"aws_lambda_function.fn\" = { id = \"fn\", label = \"Worker\" } }\n  }\n}\n")}
-	if got := triggersOff(files); !strings.HasPrefix(got, "No queue or stream starts Worker in the local environment.") {
+	if got := triggersOff(files, nil); !strings.HasPrefix(got, "No queue or stream starts Worker in the local environment.") {
 		t.Errorf("the person is told %q", got)
 	}
-	if got := triggersOff(map[string][]byte{"main.tf": []byte("resource \"aws_sqs_queue\" \"q\" {}\n")}); got != "" {
+	if got := triggersOff(map[string][]byte{"main.tf": []byte("resource \"aws_sqs_queue\" \"q\" {}\n")}, nil); got != "" {
 		t.Errorf("a design without a trigger says %q", got)
 	}
 }
@@ -455,6 +460,57 @@ func TestTheRulesOfAGatewayTakeEveryMessage(t *testing.T) {
 	}
 	if got := rulesTakeAll(files, []FilledInput{{Address: "aws_sqs_queue.q", NodeID: "q", Argument: "name", Value: `"q"`}}); got != "" {
 		t.Errorf("a design without a rule says %q", got)
+	}
+}
+
+// Which event goes where, and after how many tries a message has failed, is not in the drawing either. One sentence says what the lab
+// chose for both.
+func TestTheLabSaysHowEventsAndMessagesFlow(t *testing.T) {
+	bus := core.CanvasNode{ID: "bus", Type: core.NodeTypeQueueStream, ServiceID: "aws_cloudwatch_event_bus", Label: "Shop events"}
+	queue := func(id, label string) core.CanvasNode {
+		return core.CanvasNode{ID: id, Type: core.NodeTypeQueueStream, ServiceID: "aws_sqs_queue", Label: label}
+	}
+	worker := core.CanvasNode{ID: "fn", Type: core.NodeTypeCompute, ServiceID: "aws_lambda_function", Label: "Worker"}
+	arrow := func(id, from, to string) core.CanvasEdge {
+		return core.CanvasEdge{ID: id, Type: core.EdgeTypeReadsWrites, From: from, To: to}
+	}
+	const rules = `each rule of Shop events passes on every event ({"source": [{"exists": true}]})`
+	const moves = "a message in Jobs that was received 3 times and not deleted goes to the queue for failed ones"
+	toFunction := []core.CanvasEdge{arrow("a", "bus", "fn"), arrow("b", "bus", "jobs")}
+	for name, tc := range map[string]struct {
+		arrows []core.CanvasEdge
+		linked map[string]string
+		want   string
+	}{
+		"both":       {[]core.CanvasEdge{arrow("a", "bus", "jobs"), arrow("b", "bus", "failed"), arrow("c", "jobs", "failed")}, nil, "In the local environment " + rules + ", and " + moves + ". The drawing says neither which event goes where nor how many tries there are. In the export as code you choose both."},
+		"rules":      {[]core.CanvasEdge{arrow("a", "bus", "jobs")}, nil, "In the local environment " + rules + ". The drawing does not say which event goes where. In the export as code you choose the events for each rule."},
+		"a function": {toFunction, nil, "In the local environment " + rules + ". An event that goes to Worker does nothing there, because a function is only a stand-in. The drawing does not say which event goes where. In the export as code you choose the events for each rule."},
+		"with code":  {toFunction, map[string]string{"fn": "an image"}, "In the local environment " + rules + ". The drawing does not say which event goes where. In the export as code you choose the events for each rule."},
+		"tries":      {[]core.CanvasEdge{arrow("a", "jobs", "failed")}, nil, "In the local environment " + moves + ". The drawing does not say after how many tries. In the export as code you choose the number."},
+		"neither":    {nil, nil, ""},
+	} {
+		reg, err := awsprovider.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := generate.Generate(core.CanvasDocument{Nodes: []core.CanvasNode{bus, queue("jobs", "Jobs"), queue("failed", "Failed"), worker}, Edges: tc.arrows}, reg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		if err := b.WriteDir(dir); err != nil {
+			t.Fatal(err)
+		}
+		tfvars, filled, missing, _, err := BuildInputs(dir, "us-east-1", b.Addresses)
+		if err != nil || len(missing) > 0 {
+			t.Fatalf("%s: %+v %v", name, missing, err)
+		}
+		if got := eventsFlow(b.Files, filled, tc.linked); got != tc.want {
+			t.Errorf("%s: the person is told\n%s\nwant\n%s", name, got, tc.want)
+		}
+		if has := strings.Contains(string(tfvars), "aws_cloudwatch_event_bus_bus_sqs_jobs_event_pattern = "+generate.EveryEvent+"\n"); has != strings.Contains(tc.want, "each rule") {
+			t.Errorf("%s: the pattern is\n%s", name, tfvars)
+		}
 	}
 }
 

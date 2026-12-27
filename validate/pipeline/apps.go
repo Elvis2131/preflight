@@ -12,9 +12,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"preflight/core"
 	"preflight/generate"
@@ -36,6 +38,8 @@ type AppsStage struct {
 	RunRunner   apprun.Runner
 	// Getenv reads a private-repo token by variable name; nil means os.Getenv.
 	Getenv func(string) string
+	// HostOS is runtime.GOOS of this computer in tests; "" means the real one.
+	HostOS string
 	// Coverage says how much of a resource type the local lab can exercise (PC-178). Nil means
 	// the AWS registry's recorded values.
 	Coverage func(resourceType string) providers.LocalCoverage
@@ -43,13 +47,17 @@ type AppsStage struct {
 	// called with every build that completes, including one with no apps.
 	OnLive func(*LiveEnv)
 
-	early *earlyBuild // set by Prepare
+	early    *earlyBuild   // set by Prepare
+	patience time.Duration // how long to ask about one image, in tests; 0 means askLimit
 }
 
 // earlyBuild is the build of the apps when it began before Run. Its events wait for Run.
 type earlyBuild struct {
 	done    chan struct{}
 	results []appbuild.Result
+	// asked is closed when the server has answered whether it runs the linked functions (functions.go).
+	asked   chan struct{}
+	answers map[string]answer
 
 	mu   sync.Mutex
 	to   func(appbuild.Event)
@@ -78,19 +86,22 @@ func (b *earlyBuild) follow(to func(appbuild.Event)) {
 
 var _ locallab.Preparer = (*AppsStage)(nil)
 
-// Prepare implements locallab.Preparer: an app's image needs nothing of the infrastructure.
-func (a *AppsStage) Prepare(ctx context.Context) func() {
+// Prepare implements locallab.Preparer: an app's image needs nothing of the infrastructure, and neither does the question whether a
+// server of the person's own can run it as a function. A server that cannot takes 15 seconds to say so.
+func (a *AppsStage) Prepare(ctx context.Context, env locallab.StageEnv) func() {
 	specs := a.specs()
 	if len(specs) == 0 {
 		return func() {}
 	}
-	b := &earlyBuild{done: make(chan struct{})}
+	b := &earlyBuild{done: make(chan struct{}), asked: make(chan struct{})}
 	a.early = b
 	go func() {
-		defer close(b.done)
+		defer close(b.asked)
 		b.results = (&appbuild.Builder{Runner: a.BuildRunner, Getenv: a.Getenv, Emit: b.emit}).BuildAll(ctx, specs)
+		close(b.done)
+		b.answers = a.askAbout(ctx, env, b.results)
 	}()
-	return func() { <-b.done }
+	return func() { <-b.asked }
 }
 
 // specs are the linked apps, in a stable order.
@@ -121,14 +132,17 @@ type LiveEnv struct {
 	Proxy string
 	// Containers maps a canvas node ID to the container running its app.
 	Containers map[string]string
+	// Functions maps the canvas node of linked code that runs as a function, and so has no container of its own, to the nodes that
+	// start it.
+	Functions map[string][]string
 }
 
-func (a *AppsStage) live(env locallab.StageEnv, network, proxy string, containers map[string]string) {
+func (a *AppsStage) live(env locallab.StageEnv, network, proxy string, containers map[string]string, functions map[string][]string) {
 	if a.OnLive == nil {
 		return
 	}
 	a.OnLive(&LiveEnv{RunID: env.Lab.RunID, Doc: a.Doc, Bundle: a.Bundle, Outputs: generate.OutputValues(env.Result.Outputs),
-		Endpoint: env.Result.Endpoint, Network: network, Proxy: proxy, Containers: containers})
+		Endpoint: env.Result.Endpoint, Network: network, Proxy: proxy, Containers: containers, Functions: functions})
 }
 
 var _ locallab.Stage = (*AppsStage)(nil)
@@ -153,14 +167,14 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 	if len(specs) == 0 {
 		emit(locallab.Event{Phase: locallab.PhaseAppBuilding, Step: locallab.StepBuild, StepStatus: locallab.StepSkipped, Message: "No app is linked to a service, so there is nothing to build"})
 		emit(locallab.Event{Phase: locallab.PhaseAppBuilding, Step: locallab.StepConnect, StepStatus: locallab.StepSkipped, Message: "No app to connect"})
-		a.live(env, "", "", map[string]string{})
+		a.live(env, "", "", map[string]string{}, nil)
 		return nil, nil
 	}
 
 	// 1. Build every linked app. A failed build does not stop the others being built, so one
 	// run reports every broken box at once. The build began after the guard, if the manager could do that.
 	if a.early == nil {
-		a.Prepare(ctx)
+		a.Prepare(ctx, env)
 	}
 	started := false
 	a.early.follow(func(e appbuild.Event) {
@@ -206,13 +220,14 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 	}
 
 	// 2. Connect: the wiring comes from the REAL apply outputs.
-	endpoint := "http://" + apprun.FlociAlias + ":4566"
+	endpoint, away := "http://"+apprun.FlociAlias+":4566", ""
 	if env.ExternalEndpoint != "" {
 		norm, err := awsprovider.NormalizeFlociEndpoint(env.ExternalEndpoint)
 		if err != nil {
 			return nil, err
 		}
-		endpoint = norm
+		endpoint = awsprovider.FlociEndpointForContainers(norm)
+		away = awsprovider.FlociContainerWarning(norm, endpoint != norm && locallab.EngineOnLinux(ctx, a.runRunner(), cmp.Or(a.HostOS, runtime.GOOS)))
 	}
 	plan := generate.PlanWiring(a.Doc, a.Bundle, generate.OutputValues(env.Result.Outputs), generate.WiringEnv{Endpoint: endpoint, Region: a.Region})
 	byApp := map[string]generate.AppWiring{}
@@ -221,17 +236,50 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 	}
 	emit(locallab.Event{Phase: locallab.PhaseAppStarting, Step: locallab.StepConnect, StepStatus: locallab.StepRunning, Message: "Connecting your apps to the infrastructure"})
 
+	// 3. Linked code that runs as a function gets its variables first, and what starts it is switched on last, when everything that it
+	// may call is there.
+	if env.ExternalEndpoint != "" && len(functionImages(a.Doc, a.Bundle)) > 0 {
+		emit(locallab.Event{Phase: locallab.PhaseAppStarting, Step: locallab.StepConnect, Message: "Asking your Floci server whether it can run functions"})
+	}
+	<-a.early.asked
+	fns := a.functions(env, a.early.answers)
+	a.askAgain(ctx, env, fns, emit)
+	holdBack(ctx, env, fns)
+	sayLeft(fns, emit)
+	if err := ctx.Err(); err != nil {
+		return nil, err // a question that the person cut off says nothing about the server
+	}
+	a.sayAnswers(fns, emit)
+	asFunctions := map[string][]string{}
+	for _, f := range fns {
+		if f.verdict == runs {
+			asFunctions[f.node] = f.startedBy()
+		}
+	}
+	if err := a.setUpFunctions(ctx, env, fns, asFunctions, emit); err != nil {
+		return nil, err
+	}
+
 	var apps []apprun.App
 	for _, s := range specs {
+		if _, ok := asFunctions[s.NodeID]; ok {
+			continue
+		}
 		w := byApp[s.NodeID]
+		if away != "" {
+			w.Warnings = append(w.Warnings, away)
+		}
 		apps = append(apps, apprun.App{NodeID: s.NodeID, Label: s.Label, Image: images[s.NodeID], Env: w.ContainerEnv()})
-		for _, note := range a.notes(s.NodeID, w) {
+		for _, note := range a.notes(s.NodeID, w, asFunctions) {
 			emit(locallab.Event{Phase: locallab.PhaseAppLog, Step: locallab.StepConnect, NodeID: s.NodeID, Message: note})
 		}
 	}
 	rt := &apprun.Runtime{RunID: env.Lab.RunID, Runner: a.RunRunner, ExternalEndpoint: env.ExternalEndpoint, Proxy: env.ExternalEndpoint == ""}
 	rt.Emit = func(e apprun.Event) {
 		ev := locallab.Event{Step: locallab.StepConnect, NodeID: e.NodeID, Message: e.Message}
+		for _, p := range e.Ports {
+			ev.Ports = append(ev.Ports, locallab.AppPort(p))
+		}
 		switch e.Phase {
 		case apprun.PhaseStarting:
 			ev.Phase = locallab.PhaseAppStarting
@@ -245,23 +293,40 @@ func (a *AppsStage) Run(ctx context.Context, env locallab.StageEnv, emit func(lo
 		}
 		emit(ev)
 	}
-	running, err := rt.Start(ctx, env.Container, apps)
-	if err != nil {
-		return nil, errors.New("the apps could not be started: " + err.Error())
-	}
 	containers := map[string]string{}
-	for _, st := range running {
-		containers[st.NodeID] = st.Container
+	if len(apps) > 0 { // functions need no network of containers
+		running, err := rt.Start(ctx, env.Container, apps)
+		if err != nil {
+			return nil, errors.New("the apps could not be started: " + err.Error())
+		}
+		for _, st := range running {
+			containers[st.NodeID] = st.Container
+		}
 	}
-	a.live(env, rt.Network(), rt.ProxyContainer(), containers)
+	if err := a.startFunctions(ctx, env, fns, emit); err != nil {
+		_ = rt.Stop(ctx)
+		return nil, err
+	}
+	a.live(env, rt.Network(), rt.ProxyContainer(), containers, asFunctions)
 	emit(locallab.Event{Phase: locallab.PhaseAppRunning, Step: locallab.StepConnect, StepStatus: locallab.StepDone, Message: "Your apps are running and connected"})
-	return func(ctx context.Context) { _ = rt.Stop(ctx) }, nil
+	return func(ctx context.Context) {
+		stopFunctions(ctx, env, fns)
+		_ = rt.Stop(ctx)
+	}, nil
+}
+
+func (a *AppsStage) runRunner() apprun.Runner {
+	if a.RunRunner == nil {
+		return apprun.ExecRunner{}
+	}
+	return a.RunRunner
 }
 
 // notes are plain-language things worth saying about one app's wiring: resources it connects to
 // that the local lab only configures (so the app will not find anything behind them), and
-// resources with no value to inject. Honest, not alarming: they are facts about the lab.
-func (a *AppsStage) notes(appID string, w generate.AppWiring) []string {
+// resources with no value to inject. Honest, not alarming: they are facts about the lab. functions are the
+// nodes whose linked code runs as a function: there something does run.
+func (a *AppsStage) notes(appID string, w generate.AppWiring, functions map[string][]string) []string {
 	var out []string
 	label := map[string]string{}
 	for _, n := range a.Doc.Nodes {
@@ -277,6 +342,9 @@ func (a *AppsStage) notes(appID string, w generate.AppWiring) []string {
 			continue
 		}
 		typ, _, _ := strings.Cut(addr, ".")
+		if _, runs := functions[e.To]; runs {
+			continue
+		}
 		if cov := a.coverage(typ); !cov.AllowsLiveVerdict() {
 			seen[e.To] = true
 			out = append(out, fmt.Sprintf("%s is configured locally but nothing runs behind it (%s), so %s cannot use it here.", nameOr(label[e.To], e.To), cov, nameOr(label[appID], appID)))

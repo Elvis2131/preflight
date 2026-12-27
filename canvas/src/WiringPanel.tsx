@@ -73,6 +73,7 @@ export function WiringPanel({
         </table>
       )}
       {plan && !editable && (link.envMap && Object.keys(link.envMap).length > 0) && <p style={{ fontSize: 11, color: "var(--subtle)" }}>Switch to Design to change the names.</p>}
+      {plan?.warnings?.map((w) => <p key={w} data-testid="wiring-warning" style={{ fontSize: 11, color: "var(--warning-ink)", margin: "4px 0 0" }}>{w}</p>)}
       {plan?.unreachable?.map((u) => <p key={u} data-testid="wiring-unreachable" style={{ fontSize: 11, color: "var(--muted)", margin: "4px 0 0" }}>{u}</p>)}
       {plan?.unusedMappings && plan.unusedMappings.length > 0 && (
         <p data-testid="wiring-unused" style={{ fontSize: 11, color: "var(--muted)", margin: "4px 0 0" }}>

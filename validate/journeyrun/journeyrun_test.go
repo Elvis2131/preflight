@@ -242,3 +242,43 @@ func contains(s, sub string) bool {
 	}
 	return false
 }
+
+// A function has no address of its own and takes the messages off its queue. What it leaves behind counts, and what it takes away proves
+// nothing.
+func TestRun_LinkedCodeThatRunsAsAFunction(t *testing.T) {
+	run := func(put ...string) journeyrun.Result {
+		c := &fakeCounter{counts: map[string]int{}}
+		in := input(&fakeProber{status: 201, onDo: func() {
+			for _, id := range put {
+				c.bump(id)
+			}
+		}}, c)
+		in.Journey.Path = []string{"internet", "api", "queue", "worker", "orders"}
+		in.Functions = map[string][]string{"worker": {"queue"}}
+		return journeyrun.Run(context.Background(), in)
+	}
+	for _, c := range []struct {
+		from, to string
+		put      []string
+		want     journeyrun.Status
+		reason   string
+	}{
+		{"api", "queue", []string{"http://q"}, journeyrun.Passed, "Orders queue now holds 1 (was 0) after the request."},
+		{"api", "queue", nil, journeyrun.CantTestLocally, "Orders queue holds 0 after 150ms. Worker takes its messages as they arrive, so that does not say whether the request reached it."},
+		{"queue", "worker", nil, journeyrun.CantTestLocally, "Orders queue starts Worker, which runs as a function. Preflight does not see it run, only what it leaves in a queue or a table."},
+		{"worker", "orders", []string{"orders_t"}, journeyrun.Passed, "Orders table now holds 1 (was 0) after the request."},
+		{"worker", "orders", nil, journeyrun.CantTestLocally, "Orders table still holds 0 after 150ms. Worker runs as a function, and the first start of one can take longer than that."},
+	} {
+		if h := hop(run(c.put...), c.from, c.to); h.Status != c.want || h.Reason != c.reason {
+			t.Errorf("%s -> %s = %s %q\nwant %s %q", c.from, c.to, h.Status, h.Reason, c.want, c.reason)
+		}
+	}
+
+	// Nothing to send a request to: the reason is not that there is no code.
+	in := input(&fakeProber{status: 200}, &fakeCounter{counts: map[string]int{}})
+	in.Apps, in.Functions = nil, map[string][]string{"api": nil}
+	res := journeyrun.Run(context.Background(), in)
+	if h := hop(res, "alb", "api"); res.RequestSent || h.Status != journeyrun.CantTestLocally || h.Reason != "The code on this journey runs as a function, and Preflight cannot send a request straight to one." {
+		t.Errorf("sent=%v hop=%+v", res.RequestSent, h)
+	}
+}

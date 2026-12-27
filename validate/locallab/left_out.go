@@ -349,23 +349,37 @@ func patienceOverrides(files map[string][]byte) []byte {
 	return append([]byte("# Written by Preflight's local lab. Local-only: how long to wait for the local AWS.\n"), b.Bytes()...)
 }
 
-const triggerOverrideFileName = "zz_preflight_locallab_trigger_override.tf"
+const (
+	triggerOverrideFileName = "zz_preflight_locallab_trigger_override.tf"
+	triggerType             = "aws_lambda_event_source_mapping"
+)
 
 // triggerOverrides switches off what starts a function in the local copy. The function there is a stand-in that answers and does
 // nothing (stubZip), so it would take each message off the queue before the person's own app could read it. One that reads a stream
-// takes nothing away, and is off too, so that all of them are the same.
+// takes nothing away, and is off too, so that all of them are the same. The triggers of a function that runs linked code are switched on
+// when it is ready (validate/pipeline/functions.go).
+//
+// A trigger of a stream also gets the size of a batch that it has on AWS: "Amazon Kinesis – Default 100." and "Amazon Simple Queue
+// Service – Default 10." (AWS Lambda API Reference, API_CreateEventSourceMapping.html, fetched 2026-12-27) Floci 2.2.0 takes 10 for both
+// (LambdaService) and asks a shard for one batch a second (KinesisEventSourcePoller), so a function would never catch up with a busy stream.
 func triggerOverrides(files map[string][]byte) []byte {
 	parts, _ := partsOf(files)
 	var b bytes.Buffer
 	for _, addr := range slices.Sorted(maps.Keys(parts)) {
-		if typ, name, _ := strings.Cut(addr, "."); typ == "aws_lambda_event_source_mapping" {
-			fmt.Fprintf(&b, "resource %q %q {\n  enabled = false\n}\n\n", typ, name)
+		typ, name, _ := strings.Cut(addr, ".")
+		if typ != triggerType {
+			continue
 		}
+		size := ""
+		if slices.ContainsFunc(parts[addr].needs, func(need string) bool { return strings.HasPrefix(need, "aws_kinesis_stream.") }) {
+			size = "  batch_size = 100\n"
+		}
+		fmt.Fprintf(&b, "resource %q %q {\n  enabled = false\n%s}\n\n", typ, name, size)
 	}
 	if b.Len() == 0 {
 		return nil
 	}
-	return append([]byte("# Written by Preflight's local lab. Local-only: the stand-in function must not take messages from your app.\n"), b.Bytes()...)
+	return append([]byte("# Written by Preflight's local lab. Local-only: a function that is not ready must not take messages from your app.\n"), b.Bytes()...)
 }
 
 // PhaseNotice is a sentence about the environment that a person has to know, and that is no fault of the design.
@@ -392,24 +406,97 @@ func rulesTakeAll(files map[string][]byte, filled []FilledInput) string {
 	return "In the local environment each rule of " + listOf(gateways) + " passes on every message (" + query + "). The drawing does not say which message goes where, so a queue that is meant for failed messages gets all of them too. In the export as code you choose the messages for each rule."
 }
 
+// eventsFlow says what the lab chose for the events and messages that flow on their own, or "" when the bundle has none: the rules of
+// a bus pass on every event, and a message that keeps failing moves on after a few tries. filled are the values the lab gave.
+func eventsFlow(files map[string][]byte, filled []FilledInput, linked map[string]string) string {
+	_, labels := partsOf(files)
+	var buses, queues []string
+	tries := ""
+	add := func(to *[]string, in FilledInput) {
+		if name := cmp.Or(labels[in.NodeID], in.NodeID); !slices.Contains(*to, name) {
+			*to = append(*to, name)
+		}
+	}
+	for _, in := range filled {
+		switch {
+		case strings.HasPrefix(in.Address, "aws_cloudwatch_event_bus.") && strings.HasSuffix(in.Argument, "_event_pattern"):
+			add(&buses, in)
+		case strings.HasPrefix(in.Address, "aws_sqs_queue.") && in.Argument == "max_receive_count":
+			add(&queues, in)
+			tries = in.Value
+		}
+	}
+	rules := "each rule of " + listOf(buses) + " passes on every event (" + generate.EveryEvent + ")"
+	moves := "a message in " + listOf(queues) + " that was received " + tries + " times and not deleted goes to the queue for failed ones"
+	lost := ""
+	if functions := functionsBehind(files, "aws_cloudwatch_event_target", linked); len(functions) > 0 {
+		lost = " An event that goes to " + listOf(functions) + " does nothing there, because a function is only a stand-in."
+	}
+	switch {
+	case len(buses) == 0 && len(queues) == 0:
+		return ""
+	case len(queues) == 0:
+		return "In the local environment " + rules + "." + lost + " The drawing does not say which event goes where. In the export as code you choose the events for each rule."
+	case len(buses) == 0:
+		return "In the local environment " + moves + ". The drawing does not say after how many tries. In the export as code you choose the number."
+	}
+	return "In the local environment " + rules + ", and " + moves + "." + lost + " The drawing says neither which event goes where nor how many tries there are. In the export as code you choose both."
+}
+
 // triggersOff says that queues and streams start nothing in the local copy, or "" when the bundle has no trigger. A person who
 // puts a message in one there would otherwise wait for a function that never runs.
-func triggersOff(files map[string][]byte) string {
+func triggersOff(files map[string][]byte, linked map[string]string) string {
+	functions := functionsBehind(files, triggerType, linked)
+	if len(functions) == 0 {
+		return ""
+	}
+	stay := ", and the messages stay where they are"
+	if sharesWithLinked(files, linked) {
+		stay = ""
+	}
+	return "No queue or stream starts " + listOf(functions) + " in the local environment. A function there is a stand-in that does nothing, so Preflight switches its trigger off" + stay + ". In the export as code the trigger is on."
+}
+
+// sharesWithLinked reports whether a queue or stream of a stand-in also starts a function with code of its own. That one may run, and
+// then it takes the messages.
+func sharesWithLinked(files map[string][]byte, linked map[string]string) bool {
+	parts, _ := partsOf(files)
+	mine, others := map[string]bool{}, map[string]bool{}
+	for function, sources := range triggers(parts, triggerType) {
+		to := others
+		if _, ok := linked[function]; ok {
+			to = mine
+		}
+		for _, s := range sources {
+			to[s] = true
+		}
+	}
+	for s := range mine {
+		if others[s] {
+			return true
+		}
+	}
+	return false
+}
+
+// functionsBehind are the functions that resources of a type lead to, by the names the person gave them. linked are the functions with
+// code of their own, by canvas node, which are left out: whether those run is not known yet, and is said when it is.
+func functionsBehind(files map[string][]byte, typ string, linked map[string]string) []string {
 	parts, labels := partsOf(files)
 	var functions []string
 	for _, addr := range slices.Sorted(maps.Keys(parts)) {
-		if !strings.HasPrefix(addr, "aws_lambda_event_source_mapping.") {
+		if !strings.HasPrefix(addr, typ+".") {
 			continue
 		}
 		for _, need := range parts[addr].needs {
 			node := parts[need].node
+			if _, ok := linked[node]; ok {
+				continue
+			}
 			if name := cmp.Or(labels[node], node); strings.HasPrefix(need, "aws_lambda_function.") && !slices.Contains(functions, name) {
 				functions = append(functions, name)
 			}
 		}
 	}
-	if len(functions) == 0 {
-		return ""
-	}
-	return "No queue or stream starts " + listOf(functions) + " in the local environment. A function there is a stand-in that does nothing, so Preflight switches its trigger off, and the messages stay where they are. In the export as code the trigger is on."
+	return functions
 }

@@ -51,3 +51,5 @@ Two more that come up often:
 3. Say what you checked, and what you couldn't.
 
 GitHub runs all of the checks above, including the browser tests that need Docker.
+
+What you contribute is licensed under the [Apache License 2.0](LICENSE), like the rest of the project.

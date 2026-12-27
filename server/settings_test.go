@@ -190,8 +190,9 @@ func TestCheckFloci_WithoutARunnerIsUnavailableNotAnError500(t *testing.T) {
 	}
 }
 
-// Apps are told the address of the Floci the user configured.
-func TestWiringHandler_UsesTheConfiguredFlociAddress_AndWarnsAboutLocalhost(t *testing.T) {
+// Apps are told the address of the Floci the user configured, by the name a container has for it. That it may be out of reach
+// is said where it is: with Docker Engine on Linux, in the preview and in Settings.
+func TestWiringHandler_UsesTheConfiguredFlociAddress_AndWarnsWhereAContainerMayNotReachIt(t *testing.T) {
 	store := settingsStore(t)
 	doc, _ := linkedTemplate(t, "event-driven")
 	post := func() []struct {
@@ -231,8 +232,31 @@ func TestWiringHandler_UsesTheConfiguredFlociAddress_AndWarnsAboutLocalhost(t *t
 	}
 	store.SetFlociSettings(server.FlociSettings{Mode: server.FlociExternal, Endpoint: "http://localhost:4566"})
 	p = post()
-	if endpointOf(p) != "http://localhost:4566" || len(p[0].Warnings) != 1 || !strings.Contains(p[0].Warnings[0], "localhost is the container itself") {
-		t.Errorf("loopback: endpoint %q warnings %v", endpointOf(p), p[0].Warnings)
+	if endpointOf(p) != "http://host.docker.internal:4566" || len(p[0].Warnings) != 0 {
+		t.Errorf("on this computer, without a runner: endpoint %q warnings %v", endpointOf(p), p[0].Warnings)
+	}
+	fr := &fakeLocalRunner{}
+	store.AttachRunner(fr.serve(t).URL)
+	for needs, warned := range map[string]bool{"": false, `{"os":"darwin","needs":[]}`: false, `{"os":"linux","needs":[]}`: false, `{"os":"linux","needs":[],"engineOnLinux":true}`: true} {
+		fr.mu.Lock()
+		fr.needs = needs
+		fr.mu.Unlock()
+		p = post()
+		if endpointOf(p) != "http://host.docker.internal:4566" || (len(p[0].Warnings) == 1 && strings.Contains(p[0].Warnings[0], "Docker Engine on Linux")) != warned {
+			t.Errorf("a runner that says %s: endpoint %q warnings %v", needs, endpointOf(p), p[0].Warnings)
+		}
+		rec, _ := do(server.GetFlociSettingsHandler(store), "GET", "")
+		if strings.Contains(rec.Body.String(), "Docker Engine on Linux") != warned {
+			t.Errorf("a runner that says %s: Settings says %s", needs, rec.Body)
+		}
+	}
+	// A server somewhere else has nothing to do with the Docker here, so nobody is asked.
+	fr.mu.Lock()
+	asked := len(fr.asked)
+	fr.mu.Unlock()
+	store.SetFlociSettings(server.FlociSettings{Mode: server.FlociExternal, Endpoint: "http://10.0.0.5:4566"})
+	if p = post(); len(p[0].Warnings) != 0 || len(fr.asked) != asked {
+		t.Errorf("another computer: warnings %v, and the runner was asked %d times more", p[0].Warnings, len(fr.asked)-asked)
 	}
 	_ = core.NodeTypeCompute
 }

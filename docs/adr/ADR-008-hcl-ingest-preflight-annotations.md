@@ -331,10 +331,40 @@ Writing a resource asks for less: its arguments, and what it needs from the part
 - **Without the annotation nothing changes.** In Terraform that Preflight did not write, these types stay outside the vocabulary.
 - **A choice the drawing does not have is an input or is said.** The query of an IoT rule, the version of Flink, the capacity of a
   stream and the image of a cluster's machines are inputs. The rules of a firewall, the subscribers of a topic, the value of a
-  secret and what an event bus passes on are listed as still needed. So is what AWS passes on only after somebody turns it on, such as
+  secret and what an event bus passes on are listed as still needed (the last one is written since the amendment of 2026-12-27). So is what AWS passes on only after somebody turns it on, such as
   the records of a table to a stream.
 - **What has more than one form is left out, with the reason.** A serverless cache, a delivery to anything but a bucket, and a cluster
   outside every subnet are not written as something else.
 
 **Consequence:** for such a part, a change in the code to an argument that says neither a stated value nor an arrow is not seen when the code is read
 again. That is the price of having no mapping. It goes away for each service that gets one.
+
+## Amendment 2026-12-27: events and failed messages flow on their own
+
+**Status:** Accepted. Extends §5 and the amendment above. `schema` stays `"preflight-bundle/1"`, and there is no new key.
+
+**Why:** an arrow out of an event bus says where events go, and an arrow from a queue to a queue says where failing messages go. The
+code left both out, because the drawing does not say which events and after how many tries. That is a value to ask for, and no reason
+to leave out the rest.
+
+**Decision:**
+
+- **An arrow from an event bus to a queue, a topic or a function is a rule of its own**, with its target and what lets the rule in
+  there. The event pattern is an input. For any other target the export says that a rule is missing. A rule to a Kinesis stream, for
+  example, works with a role, and the drawing has none for it.
+- **The target stands for the arrow** (`by`), because it names the bus and what the events go to. The rule belongs to the bus
+  (`beside`), and so does the permission of a function.
+- **A queue and a topic have one policy each, written with them.** AWS keeps one policy for a queue, so two resources would put each
+  other out. Whatever else gets to send to a queue later goes into the same policy. The one of a topic keeps the statement that AWS
+  gives every topic, because setting another policy takes that one away.
+- **An arrow from a queue to a queue is the redrive policy of the first one.** The number of tries is an input. The queue itself stands
+  for that arrow. When a person takes the policy away or names another queue in it, the arrow goes, and the queue is read for what it
+  says now. When the policy no longer refers to a queue of the bundle itself, but to a variable, a local, an ARN or a queue that is
+  not there, the arrow goes too, and the assessment names a connection that could not be checked. This holds for every bundle. It is
+  not in the list of resources that were not checked, because the queue itself is read. A drawing with two queues for the failed
+  messages of one, or with queues that lead back to each other, gets no redrive policy, and the export says why.
+- **The events of AWS services reach only the default bus of the account**, and a bus in the code is another one. When the drawing has
+  such a service send its events to it, the export says that a rule on the default bus has to pass them on. `generate/default_bus.go`
+  lists these services, with the page of AWS for each. A service that can reach a bus by its name is not on that list.
+- **An encrypted queue that a bus sends to still needs a KMS key.** AWS asks for one that its owner manages and that EventBridge may
+  use. The drawing does not have it, so it is said.

@@ -162,8 +162,25 @@ resource "aws_cloudwatch_event_target" "named" {
   event_bus_name = "default"
   rule           = "r"
   arn            = aws_lambda_function.worker.arn
+}
+resource "aws_cloudwatch_event_rule" "orders" {
+  event_bus_name = aws_cloudwatch_event_bus.shop.name
+  event_pattern  = jsonencode({ source = ["orders"] })
+}
+resource "aws_cloudwatch_event_target" "of_a_rule" {
+  event_bus_name = aws_cloudwatch_event_rule.orders.event_bus_name
+  rule           = aws_cloudwatch_event_rule.orders.name
+  arn            = aws_sns_topic.news.arn
+}
+resource "aws_cloudwatch_event_rule" "nightly" { schedule_expression = "rate(1 day)" }
+resource "aws_cloudwatch_event_target" "of_a_standard_rule" {
+  event_bus_name = aws_cloudwatch_event_rule.nightly.event_bus_name
+  rule           = aws_cloudwatch_event_rule.nightly.name
+  arn            = aws_sns_topic.news.arn
 }`, []string{
 			"aws_cloudwatch_event_target.named: the default event bus (aws_cloudwatch_event_bus) -> aws_lambda_function.worker (aws_lambda_function) event",
+			"aws_cloudwatch_event_target.of_a_rule: aws_cloudwatch_event_bus.shop (aws_cloudwatch_event_bus) -> aws_sns_topic.news (aws_sns_topic) event",
+			"aws_cloudwatch_event_target.of_a_standard_rule: the default event bus (aws_cloudwatch_event_bus) -> aws_sns_topic.news (aws_sns_topic) event",
 			"aws_cloudwatch_event_target.own: aws_cloudwatch_event_bus.shop (aws_cloudwatch_event_bus) -> aws_sqs_queue.jobs (aws_sqs_queue) event",
 			"aws_cloudwatch_event_target.standard: the default event bus (aws_cloudwatch_event_bus) -> aws_lambda_function.worker (aws_lambda_function) event"}},
 		"pipes": {`
@@ -212,6 +229,32 @@ resource "aws_lb_target_group_attachment" "no_listener" {
 			"aws_lb_target_group_attachment.alias: aws_lb.public (aws_lb) -> aws_lambda_function.worker (aws_lambda_function) ",
 			`aws_lb_target_group_attachment.kind: aws_lb.public (aws_lb) -> aws_sqs_queue.jobs (aws_sqs_queue)  ! target_id: aws_lb_target_group.g takes targets of type "lambda", and aws_sqs_queue.jobs is not known to be one`,
 			"aws_lb_target_group_attachment.no_listener: aws_lb_target_group_attachment.no_listener.target_group_arn (?) -> aws_instance.missing (aws_instance)  ! target_id: aws_instance.missing is not in this bundle"}},
+		// A policy that refers to a queue of the bundle is an arrow. One that is empty moves nothing.
+		"queues for failed messages": {`
+resource "aws_sqs_queue" "read" {
+  redrive_policy = jsonencode({ deadLetterTargetArn = aws_sqs_queue.jobs.arn, maxReceiveCount = var.tries })
+}
+resource "aws_sqs_queue" "missing" {
+  redrive_policy = jsonencode({ deadLetterTargetArn = aws_sqs_queue.elsewhere.arn, maxReceiveCount = 5 })
+}
+resource "aws_sqs_queue" "none" { redrive_policy = null }
+resource "aws_sqs_queue" "empty" { redrive_policy = "" }
+resource "aws_sqs_queue" "no_target" { redrive_policy = jsonencode({}) }
+resource "aws_sqs_queue" "from_local" {
+  redrive_policy = jsonencode({ deadLetterTargetArn = local.dlq, maxReceiveCount = aws_ssm_parameter.tries.value })
+}
+resource "aws_sqs_queue" "by_arn" {
+  redrive_policy = jsonencode({ deadLetterTargetArn = "arn:aws:sqs:eu-west-1:111122223333:dlq", maxReceiveCount = 5 })
+}
+resource "aws_sqs_queue" "fetched" {
+  redrive_policy = jsonencode({ deadLetterTargetArn = data.aws_sqs_queue.dlq.arn, maxReceiveCount = 5 })
+}
+resource "aws_sqs_queue" "whole" { redrive_policy = var.policy }`, []string{
+			"aws_sqs_queue.by_arn.redrive_policy: aws_sqs_queue.by_arn (aws_sqs_queue) -> aws_sqs_queue.by_arn.redrive_policy (?) event ! redrive_policy: it does not refer directly to a queue in these files, so which queue gets the messages that keep failing is not known",
+			"aws_sqs_queue.fetched.redrive_policy: aws_sqs_queue.fetched (aws_sqs_queue) -> aws_sqs_queue.fetched.redrive_policy (?) event ! redrive_policy: it does not refer directly to a queue in these files, so which queue gets the messages that keep failing is not known",
+			"aws_sqs_queue.from_local.redrive_policy: aws_sqs_queue.from_local (aws_sqs_queue) -> aws_sqs_queue.from_local.redrive_policy (?) event ! redrive_policy: it does not refer directly to a queue in these files, so which queue gets the messages that keep failing is not known",
+			"aws_sqs_queue.missing.redrive_policy: aws_sqs_queue.missing (aws_sqs_queue) -> aws_sqs_queue.missing.redrive_policy (?) event ! redrive_policy: it does not refer directly to a queue in these files, so which queue gets the messages that keep failing is not known",
+			"aws_sqs_queue.whole.redrive_policy: aws_sqs_queue.whole (aws_sqs_queue) -> aws_sqs_queue.whole.redrive_policy (?) event ! redrive_policy: it does not refer directly to a queue in these files, so which queue gets the messages that keep failing is not known"}},
 		"nothing that joins services": {"", nil},
 	} {
 		t.Run(name, func(t *testing.T) {

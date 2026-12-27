@@ -109,7 +109,7 @@ func TestOpenAPISpec_DescribesDerivingAndTheCatalogue(t *testing.T) {
 	}
 	for path, operations := range at("paths") {
 		for method := range operations.(map[string]any) {
-			if path == "/healthz" || strings.HasPrefix(path, "/catalog/") {
+			if path == "/healthz" || path == "/samples" || strings.HasPrefix(path, "/catalog/") {
 				continue // nothing stored is read
 			}
 			for status, code := range map[string]string{"500": "storage_failed", "503": "storage_busy"} {

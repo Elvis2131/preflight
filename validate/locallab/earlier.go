@@ -36,7 +36,7 @@ func (l *Lab) clearEarlier(ctx context.Context, run string) bool {
 	}
 	for _, c := range containers {
 		if build.MatchString(c[1]) || container.MatchString(c[0]) {
-			_ = l.Runner.Run(ctx, "", nil, io.Discard, "docker", "rm", "-f", c[0])
+			_ = l.Runner.Run(ctx, "", nil, io.Discard, "docker", "rm", "-f", "-v", c[0])
 		}
 	}
 	networks, ok := docker("network", "ls", "--filter", "label=preflight.run", "--format", `{{.Name}} {{.Label "preflight.run"}}`)

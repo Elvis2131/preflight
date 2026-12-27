@@ -9,6 +9,7 @@ import (
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/hashicorp/hcl/v2/hclwrite"
 	"github.com/zclconf/go-cty/cty"
+	ctyjson "github.com/zclconf/go-cty/cty/json"
 )
 
 // formedValues are values with the form an argument asks for, by the last words of the variable's name, or by "type.argument"
@@ -40,6 +41,8 @@ var formedValues = map[string]string{
 	"service_name":       "com.amazonaws.us-east-1.s3",
 	"protocol":           "HTTP",
 	"port":               "80",
+	"max_receive_count":  "5",
+	"event_pattern":      `{"source":["placeholder"]}`, // a value of any type: this is the object, and not the text of it
 
 	"aws_route53_record.type":           "A",
 	"aws_route53_record.ttl":            "60",
@@ -112,6 +115,12 @@ func valueOf(typ cty.Type, leaf cty.Value) cty.Value {
 		return cty.NumberIntVal(1)
 	case typ == cty.Bool:
 		return cty.False
+	case typ == cty.DynamicPseudoType:
+		if t, err := ctyjson.ImpliedType([]byte(leaf.AsString())); err == nil && t.IsObjectType() {
+			if v, err := ctyjson.Unmarshal([]byte(leaf.AsString()), t); err == nil {
+				return v
+			}
+		}
 	case typ.IsListType(), typ.IsSetType():
 		return cty.TupleVal([]cty.Value{valueOf(typ.ElementType(), leaf)})
 	case typ.IsMapType():

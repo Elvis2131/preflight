@@ -386,3 +386,48 @@ reach AWS, and here it did.
 1. The generated `providers.tf` names every service that its resources call, also those of the resources written beside a service.
    A test holds the list against every resource type in the generator.
 2. The guard compares that block with its own list before anything runs. A service without a local address is a refusal.
+
+## Amendment 2026-12-27: linked code runs as a function where the server can run functions
+
+**Status:** Accepted on 2026-12-27. Changes point 6 of the amendment about types nobody has created there yet.
+
+**Why:** code that a person linked to a Lambda function ran in a container beside a stand-in, and no queue or stream ever started it. So
+the one thing such a design is about, a message that starts code, could not be tried. Floci runs a function in a container of its own,
+from the image of the code, when it has access to Docker.
+
+**Decision:**
+
+1. In the local copy, a function with linked code is made from the image of that code (`package_type = "Image"`, timeout 30 s, 512 MB).
+   The export stays as it is. A function without code is still the stand-in.
+2. **The Floci that Preflight starts still gets no access to Docker** (§1). That access is access to the whole computer. It stays a
+   decision of the person, for a server of their own. Preflight does not ask its own Floci, because the answer is known.
+   `samples/floci` is a setup for such a server. Floci has no socket there: a filter passes on the calls that running a function takes,
+   and the services that would start other containers are mocks or off. That lowers the risk and does not remove it, as its README says.
+3. A server of the person's own is asked in each build, for each image: a function that is made for it, with a command that names a
+   handler that does not exist, is called once and removed with its log, also when the build is cancelled. An answer that is not known is
+   no yes. A program that ends at that call may only have missed its variables, which are not known yet. It is asked once more with them,
+   when the infrastructure is there and before any app runs. When it ends again, it does not run as a function.
+4. Where it runs, the function gets the image by its ID (Floci keeps the first image it found under a tag) and the variables of an app,
+   without those of AWS, which Floci sets. Its queues and streams are switched on last, when every app is there. A stream hands over up to
+   100 records at once, as on AWS. Without that number Floci takes 10, and one batch a second.
+5. Where it does not run, nothing changes: the code runs in a container, its trigger stays off, and one sentence says why. The rule of an
+   event bus is on from the start, and an app can call the function. So the person's own server is told to start none for it
+   (`PutFunctionConcurrency` with 0), also when it could not start one for the question: that may have been about one image. Without that,
+   Floci could run the same image a second time, beside the container and without its variables. If the server refuses this, the run says
+   so.
+6. One function that cannot be set up fails the build on its box. What was switched on is switched off again.
+
+**Consequences:** a queue with such a function empties itself, so a test journey no longer takes an empty queue for a failure. A fault or
+a load test needs a container and says that a function has none. A server that cannot run functions takes 15 s to say so; that runs beside
+the creation of the resources. An image without an `ENTRYPOINT` counts as no Lambda image. In one whose entry point is the person's own
+program (Go, Rust), the question reaches their code, with an empty batch of records: once, or a second time with its variables. What the
+code does at its start, it then does in the local copy too. A program that gives no answer in 20 seconds makes the build that much
+longer. It does not run as a function, also when it is only slow to start, and the sentence says no more than that.
+
+**Tried on 2026-12-27** with `samples/floci` in Docker Desktop on macOS. Code from a linked folder ran as a function and was started by a
+queue, a stream and an event bus. New code replaced the old in a second build. A program that ends when its variables are missing ran
+after the second question. A message that a function could not read moved to the queue for failed ones after 3 tries. The fleet tracking
+sample passed all 13 steps of its own check. After Stop no function, trigger or container was left. The live tests are in
+`validate/pipeline/functions_live_test.go` (`PREFLIGHT_FLOCI_WITH_DOCKER`); CI does not run them. **Not tried:** Docker Engine on Linux.
+
+**Revisit trigger:** Floci says directly whether it can run functions, or can run them without access to Docker.

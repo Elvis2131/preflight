@@ -33,7 +33,7 @@ preflight/
 ├── applyerr/        ties an error of an OpenTofu apply to the box on the canvas it is about
 ├── exporters/       chaos experiments (FIS, Litmus), a CALM document, and a repository to download
 ├── validate/        real runs: local stand-ins (rung 1), the local AWS emulator Floci (rung 2), a real account (rung 3)
-├── samples/         small order apps that local runs, load tests and code analysis are tried on
+├── samples/         code to try Preflight with: small order apps, the fleet tracking sample, a Floci that can run functions
 │
 ├── golden/          the reference architecture, clean and deliberately broken, for both clouds; templates; expected results
 ├── demo/            recorded agent runs and the exported region-loss experiment

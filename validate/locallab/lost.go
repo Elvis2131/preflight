@@ -32,7 +32,7 @@ func (m *Manager) watch(lab *Lab) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), every)
-		err := reachable(ctx, lab.HTTP, lab.endpointNow())
+		err := reachable(ctx, lab.HTTP, lab.Endpoint())
 		cancel()
 		if err == nil || netReason(err) != "connection refused" {
 			refused = 0
@@ -76,12 +76,6 @@ func (m *Manager) clearRemains(ctx context.Context) {
 		remove(cctx)
 		cancel()
 	}
-}
-
-func (l *Lab) endpointNow() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.endpoint
 }
 
 // downSilently removes the container and the working directory of a lab whose Floci is gone. There is nothing left

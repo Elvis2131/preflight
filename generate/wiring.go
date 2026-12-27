@@ -75,7 +75,7 @@ type AppWiring struct {
 	// was output for them), so the app is not told about them; one line each, in plain words.
 	Unreachable []string `json:"unreachable,omitempty"`
 	// Warnings are things worth knowing about how this app will reach the environment, such as an
-	// address the container cannot use. Set by the caller that knows the endpoint's setting.
+	// address the container may not reach. Set by the caller that knows where Floci runs.
 	Warnings []string `json:"warnings,omitempty"`
 }
 

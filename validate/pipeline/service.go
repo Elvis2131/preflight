@@ -20,6 +20,7 @@ package pipeline
 // server never approves, so a web page cannot drive it.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -79,6 +80,7 @@ type Service struct {
 	exports          exportgate.Registry
 
 	Debounce time.Duration // default locallab.DefaultDebounce
+	LastWord time.Duration // how long Close waits for who follows an environment to hear that it is gone; default 2 s
 	// Replaceable for tests; nil means the real ones.
 	NewLab      func(runID string, emit func(locallab.Event)) *locallab.Lab
 	BuildRunner appbuild.Runner
@@ -89,6 +91,7 @@ type Service struct {
 	mu       sync.Mutex
 	sessions map[string]*session
 	leaving  map[string]chan struct{} // sessions that were stopped, until what they had is gone
+	untold   map[string]chan struct{} // sessions that Close ends, until who follows them has heard so
 	closed   bool                     // Close was called: nothing new is started
 }
 
@@ -113,6 +116,7 @@ type eventLog struct {
 	events []locallab.Event
 	notify chan struct{}
 	closed bool
+	read   bool // somebody follows it, or did
 }
 
 func newEventLog() *eventLog { return &eventLog{notify: make(chan struct{})} }
@@ -136,10 +140,17 @@ func (l *eventLog) close() {
 	l.mu.Unlock()
 }
 
+func (l *eventLog) wasRead() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.read
+}
+
 // after returns events with Seq > after and the channel to wait on for more.
 func (l *eventLog) after(after int) ([]locallab.Event, <-chan struct{}, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.read = true
 	var out []locallab.Event
 	for _, e := range l.events {
 		if e.Seq > after {
@@ -211,7 +222,8 @@ func (s *Service) Submit(id string, req SubmitRequest) error {
 	}
 	ss.mgr.SetExternalEndpoint(req.ExternalEndpoint)
 	ss.mgr.Submit(locallab.Design{
-		Bundle: bundle,
+		Bundle:         bundle,
+		FunctionImages: functionImages(req.Canvas, bundle),
 		Stage: &AppsStage{Doc: req.Canvas, Bundle: bundle, Region: region,
 			BuildRunner: s.BuildRunner, RunRunner: s.RunRunner, Getenv: s.Getenv,
 			OnLive: func(l *LiveEnv) { ss.mu.Lock(); ss.live = l; ss.mu.Unlock() }},
@@ -274,14 +286,20 @@ func (s *Service) left(ss *session, gone chan struct{}) {
 	}()
 }
 
-// Close stops every session and the check of an export, all at the same time, and takes no new ones. It waits for them until ctx ends.
+// Close stops every session and the check of an export, all at the same time, and takes no new ones. It waits for them until ctx ends,
+// and then a little for who follows them: the process ends after this, and a question that comes later gets no answer at all.
 func (s *Service) Close(ctx context.Context) error {
 	s.mu.Lock()
 	s.closed = true
+	s.untold = map[string]chan struct{}{}
 	ids := make([]string, 0, len(s.sessions))
-	for id := range s.sessions {
+	for id, ss := range s.sessions {
 		ids = append(ids, id)
+		if ss.log.wasRead() {
+			s.untold[id] = make(chan struct{})
+		}
 	}
+	untold := slices.Collect(maps.Values(s.untold))
 	leaving := slices.Collect(maps.Values(s.leaving))
 	s.mu.Unlock()
 	errs := make([]error, len(ids)+2)
@@ -300,13 +318,32 @@ func (s *Service) Close(ctx context.Context) error {
 		wg.Go(func() { errs[i] = s.Stop(ctx, id) })
 	}
 	wg.Wait()
+	lctx, cancel := context.WithTimeout(ctx, cmp.Or(s.LastWord, 2*time.Second))
+	defer cancel()
+	for _, heard := range untold {
+		select {
+		case <-heard:
+		case <-lctx.Done():
+		}
+	}
 	return errors.Join(errs...)
+}
+
+// told notes that who follows a session gets to hear that it is gone.
+func (s *Service) told(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c, ok := s.untold[id]; ok {
+		delete(s.untold, id)
+		close(c)
+	}
 }
 
 // Events returns the session's events after `after`, waiting up to `wait` for the first new one.
 func (s *Service) Events(ctx context.Context, id string, after int, wait time.Duration) EventsResponse {
 	ss := s.session(id, false)
 	if ss == nil {
+		s.told(id)
 		return EventsResponse{Events: []locallab.Event{}, Next: after, Gone: true}
 	}
 	timer := time.NewTimer(wait)
@@ -321,7 +358,11 @@ func (s *Service) Events(ctx context.Context, id string, after int, wait time.Du
 			if evs == nil {
 				evs = []locallab.Event{}
 			}
-			return EventsResponse{Events: evs, Next: next, Gone: closed && len(evs) == 0}
+			gone := closed && len(evs) == 0
+			if gone {
+				s.told(id)
+			}
+			return EventsResponse{Events: evs, Next: next, Gone: gone}
 		}
 		select {
 		case <-notify:

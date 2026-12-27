@@ -1,0 +1,2 @@
+# Only the vehicles speak MQTT.
+paho-mqtt==2.2.0

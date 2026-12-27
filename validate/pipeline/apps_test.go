@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -172,7 +173,7 @@ func TestAppsStage_Prepare_BuildsBeforeRun_AndRunTellsIt(t *testing.T) {
 	doc, b := design(t, appDir(t), appDir(t))
 	build, rt := &fake{}, &fake{}
 	s := stage(t, doc, b, build, rt)
-	s.Prepare(context.Background())()
+	s.Prepare(context.Background(), env())()
 	if n := build.count("docker", "build"); n != 2 || rt.count("docker", "run") != 0 {
 		t.Fatalf("after Prepare: %d builds, %d containers; want the two images and nothing started", n, rt.count("docker", "run"))
 	}
@@ -197,7 +198,7 @@ func TestAppsStage_Prepare_AFailedBuildFailsRun(t *testing.T) {
 	doc, b := design(t, appDir(t), appDir(t))
 	build := &fake{fn: func(r run, out io.Writer) error { return errors.New("exit status 1") }}
 	s := stage(t, doc, b, build, &fake{})
-	s.Prepare(context.Background())()
+	s.Prepare(context.Background(), env())()
 	emit, evs := collect()
 	if _, err := s.Run(context.Background(), env(), emit); err == nil {
 		t.Fatal("Run succeeded")
@@ -374,6 +375,83 @@ func TestAppsStage_AnExternalServerIsWhatTheAppsAreTold(t *testing.T) {
 	for _, c := range rt.calls {
 		if len(c.args) > 1 && c.args[0] == "network" && c.args[1] == "connect" {
 			t.Error("a Floci that is not ours was joined to the apps network")
+		}
+	}
+}
+
+// A server of the person's own on this computer: the apps get the name a container has for it, in the address of the queue
+// as well. That a port on 127.0.0.1 is out of reach is said with Docker Engine on Linux, and only there.
+func TestAppsStage_AServerOnThisComputer(t *testing.T) {
+	for _, c := range []struct {
+		os, docker string
+		warned     bool
+	}{{"darwin", "never asked", false}, {"linux", "Docker Desktop", false}, {"linux", "Ubuntu 24.04 LTS", true}, {"linux", "", false}} {
+		doc, b := design(t, appDir(t), appDir(t))
+		rt := &fake{}
+		var env1 string
+		rt.fn = func(r run, out io.Writer) error {
+			switch r.args[0] {
+			case "info":
+				if c.docker == "" {
+					return errors.New("exit status 1")
+				}
+				io.WriteString(out, c.docker+"\n")
+			case "run":
+				i := slices.Index(r.args, "--env-file")
+				if text, _ := os.ReadFile(r.args[i+1]); strings.Contains(string(text), "PREFLIGHT_QUEUE_JOBS_URL") {
+					env1 = string(text)
+				}
+			}
+			return nil
+		}
+		e := env()
+		e.ExternalEndpoint, e.Container = "http://localhost:4577", ""
+		emit, evs := collect()
+		s := stage(t, doc, b, &fake{}, rt)
+		s.HostOS = c.os
+		if _, err := s.Run(context.Background(), e, emit); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(env1, "AWS_ENDPOINT_URL=http://host.docker.internal:4577\n") || !strings.Contains(env1, "PREFLIGHT_QUEUE_JOBS_URL=http://host.docker.internal:4577/000000000000/jobs\n") {
+			t.Errorf("%s: the app got %q", c.os, env1)
+		}
+		warned := 0
+		for _, ev := range *evs {
+			if strings.Contains(ev.Message, "Docker Engine on Linux") {
+				warned++
+			}
+		}
+		if want := map[bool]int{true: 2}[c.warned]; warned != want {
+			t.Errorf("%s with %q: said %d times, want %d (once for each app)", c.os, c.docker, warned, want)
+		}
+		if c.os == "darwin" && rt.count("docker", "info") != 0 {
+			t.Error("Docker was asked for what the system says already")
+		}
+	}
+}
+
+func TestAppsStage_AnAppThatCanBeOpenedSaysWhere(t *testing.T) {
+	doc, b := design(t, appDir(t), appDir(t))
+	rt := &fake{fn: func(r run, out io.Writer) error {
+		switch {
+		case r.args[0] == "image" && strings.Contains(r.args[len(r.args)-1], "api"):
+			io.WriteString(out, `{"8080/tcp":{}}`)
+		case r.args[0] == "port":
+			io.WriteString(out, "8080/tcp -> 127.0.0.1:55001\n")
+		}
+		return nil
+	}}
+	emit, evs := collect()
+	if _, err := stage(t, doc, b, &fake{}, rt).Run(context.Background(), env(), emit); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range *evs {
+		var want []locallab.AppPort
+		if e.Phase == locallab.PhaseAppRunning && e.NodeID == "api" {
+			want = []locallab.AppPort{{Port: 8080, URL: "http://127.0.0.1:55001"}}
+		}
+		if !reflect.DeepEqual(e.Ports, want) {
+			t.Errorf("%s %s has %v, want %v", e.Phase, e.NodeID, e.Ports, want)
 		}
 	}
 }

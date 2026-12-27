@@ -504,7 +504,7 @@ func TestTimeline_MissingInputs_OneFailureForEachService_VariablesOnlyInTheDetai
 func TestTimeline_EveryCodeHasASentenceAndWhatToDo(t *testing.T) {
 	codes := []string{"static_check_failed", "guard_refused", "floci_unavailable", "init_failed", "tofu_missing", "tofu_broken", "inputs_missing", "apply_failed",
 		"destroy_failed", "internal", "image_download_failed", "disk_full", "docker_disk_full", "docker_unclear", "docker_missing", "docker_stopped", "docker_refused", "docker_no_answer", "server_silent",
-		"invalid_link", "source_missing", "token_missing", "clone_failed", "path_escape", "dockerfile_missing", "docker_unavailable", "build_failed", "start_failed", "a_code_of_tomorrow"}
+		"invalid_link", "source_missing", "token_missing", "clone_failed", "path_escape", "dockerfile_missing", "docker_unavailable", "build_failed", "start_failed", "function_failed", "a_code_of_tomorrow"}
 	for _, code := range codes {
 		for _, kind := range []string{"", "managed", "server", "identity", "endpoint", "credentials", "bundle"} {
 			s := newStream()
@@ -687,5 +687,68 @@ func TestTimeline_ADockerWithoutSpaceIsNotAComputerWithoutSpace(t *testing.T) {
 	f := step(server.ProjectTimeline(s.evs, nil), "start_aws").Failures
 	if len(f) != 1 || f[0].Explanation != "Docker has no disk space left." || f[0].Link == nil || strings.Contains(f[0].Explanation+f[0].Fix, "omputer") {
 		t.Errorf("failures %+v", f)
+	}
+}
+
+// The apps that can be opened are those of the environment that is there: not those of a build under way or one that failed,
+// and nothing but an address on this computer.
+func TestTimeline_AppsThatCanBeOpened(t *testing.T) {
+	s := newStream()
+	run := func(g int, node string, ports ...server.LabAppPort) {
+		s.lab(1, server.LabEvent{Generation: g, Phase: "app_running", Step: "connect_apps", StepStatus: "running", NodeID: node, Message: node + " is running", Ports: ports})
+	}
+	open := func() string { return asJSON(t, server.ProjectTimeline(s.evs, nil).Open) }
+	run(1, "web", server.LabAppPort{Port: 8080, URL: "http://127.0.0.1:55001"}, server.LabAppPort{Port: 9090, URL: "http://127.0.0.1:55002"})
+	run(1, "admin", server.LabAppPort{Port: 443, URL: "https://localhost:55003"})
+	run(1, "worker")
+	run(1, "odd", server.LabAppPort{Port: 1, URL: "http://10.0.0.5:1"}, server.LabAppPort{Port: 2, URL: "javascript:alert(1)"}, server.LabAppPort{Port: 3, URL: "http://x@127.0.0.1:3"}, server.LabAppPort{Port: 4, URL: "http://127.0.0.1.evil.example:4"})
+	if got := open(); got != "null" {
+		t.Errorf("before the environment is ready: %s", got)
+	}
+	s.lab(1, server.LabEvent{Generation: 1, Phase: "ready", Message: "x"})
+	first := `[{"nodeId":"admin","url":"https://localhost:55003"},{"nodeId":"web","url":"http://127.0.0.1:55001","others":[{"port":9090,"url":"http://127.0.0.1:55002"}]}]`
+	if got := open(); got != first {
+		t.Errorf("open = %s\nwant   %s", got, first)
+	}
+	run(2, "web", server.LabAppPort{Port: 8080, URL: "http://127.0.0.1:55009"})
+	if got := open(); got != first {
+		t.Errorf("while the next one is built: %s", got)
+	}
+	s.lab(1, server.LabEvent{Generation: 2, Phase: "failed", Message: "x", Error: &server.LabEventError{Code: "internal", Detail: "x"}})
+	s.lab(1, server.LabEvent{Generation: 2, Phase: "kept_previous", Message: "x"})
+	if got := open(); got != first {
+		t.Errorf("after one that failed: %s", got)
+	}
+	run(3, "web", server.LabAppPort{Port: 8080, URL: "http://127.0.0.1:55010"})
+	s.lab(1, server.LabEvent{Generation: 3, Phase: "ready", Message: "x"})
+	if got := open(); got != `[{"nodeId":"web","url":"http://127.0.0.1:55010"}]` {
+		t.Errorf("after the next one: %s", got)
+	}
+	s.lab(1, server.LabEvent{Generation: 3, Phase: "lost", Message: "x"})
+	if got := open(); got != "null" {
+		t.Errorf("after it is gone: %s", got)
+	}
+}
+
+// Linked code that runs as a function is marked, so that its box says so, and one that could not be set up fails on its box.
+func TestTimeline_LinkedCodeThatRunsAsAFunction(t *testing.T) {
+	const says = "Writer runs as a function and is started by Jobs."
+	s := newStream()
+	s.lab(1, server.LabEvent{Generation: 1, Phase: "app_starting", Step: "connect_apps", StepStatus: "running", NodeID: "writer", Message: "Setting up Writer as a function"})
+	s.lab(1, server.LabEvent{Generation: 1, Phase: "app_running", Step: "connect_apps", NodeID: "api", Message: "API is running"})
+	failed := *s
+	s.lab(1, server.LabEvent{Generation: 1, Phase: "app_running", Step: "connect_apps", NodeID: "writer", Service: "aws_lambda_function", Message: says})
+	s.lab(1, server.LabEvent{Generation: 1, Phase: "ready", Message: "ready"})
+	tl := server.ProjectTimeline(s.evs, nil)
+	if w, api := tl.Nodes["writer"], tl.Nodes["api"]; w.State != "ready" || !w.Function || w.Message != says || api.State != "ready" || api.Function {
+		t.Errorf("boxes = %+v %+v", w, api)
+	}
+
+	failed.lab(1, server.LabEvent{Generation: 1, Phase: "app_failed", Step: "connect_apps", NodeID: "writer", Message: "The function did not get its code",
+		Error: &server.LabEventError{Code: "function_failed", Resource: "writer", Detail: "The function did not get its code: the local AWS answered 500: the disk is full"}})
+	tl = server.ProjectTimeline(failed.evs, nil)
+	f := step(tl, "connect_apps").Failures
+	if tl.Status != "failed" || len(f) != 1 || f[0].NodeID != "writer" || f[0].Explanation != "The app was built, but your Floci server could not set it up as a function." || !strings.Contains(f[0].Raw, "the disk is full") {
+		t.Errorf("status %s, failures %+v", tl.Status, f)
 	}
 }

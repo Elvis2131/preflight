@@ -131,9 +131,9 @@ func AssessCanvasHandler(store *Store) http.HandlerFunc {
 }
 
 // WithCORS lets the workspace, which is served from another port, call this server from a browser. Any page may call it:
-// this process holds no credentials, and a design can only be reached by its id. The projects and the settings are the
-// exceptions. GET /projects names every id, and the settings say where the language model is and which key the worker sends
-// there. Only a page from this same computer or host may use them.
+// this process holds no credentials, and a design can only be reached by its id. The projects, the settings and the samples
+// are the exceptions. GET /projects names every id, the settings say where the language model is and which key the worker
+// sends there, and GET /samples says where Preflight's folder is. Only a page from this same computer or host may use them.
 func WithCORS(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		allowed := "*"
@@ -160,7 +160,7 @@ func WithCORS(h http.Handler) http.Handler {
 
 func ownPagesOnly(p string) bool {
 	p = path.Clean("/"+p) + "/"
-	return strings.HasPrefix(p, "/projects/") || strings.HasPrefix(p, "/settings/")
+	return strings.HasPrefix(p, "/projects/") || strings.HasPrefix(p, "/settings/") || p == "/samples/"
 }
 
 // sameHost says that the page of an origin comes from the host a request was sent to, whatever the ports.

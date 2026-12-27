@@ -1,0 +1,9 @@
+# The images are built from this folder. What none of them needs stays out.
+**/__pycache__
+**/*.pyc
+**/.DS_Store
+**/.env*
+README.md
+fleet
+preflight.json
+tests

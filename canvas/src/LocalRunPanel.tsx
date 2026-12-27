@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
-import type { HelpLink, LocalNeed, StepFailure, Timeline, TimelineStep } from "./api";
+import type { HelpLink, LocalNeed, OpenApp, StepFailure, Timeline, TimelineStep } from "./api";
 import { serverText } from "./designTest";
-import { failuresOf, isBusy, leftOutOf, mainAction, statusLine, STEP_STATE_LABEL, stepTiming } from "./localRun";
+import { failuresOf, functionsOf, isBusy, leftOutOf, mainAction, openAppsOf, statusLine, STEP_STATE_LABEL, stepTiming } from "./localRun";
 import { PageLink } from "./PageLink";
+import { sampleOffer } from "./sampleCode";
 import type { LocalRun } from "./useLocalRun";
 import { StatusIcon } from "./StatusMark";
 import "./localRun.css";
@@ -10,11 +11,12 @@ import "./localRun.css";
 // LocalRunPanel (PC-173): the local environment, beside the drawing. One line says where it is, one button is what helps
 // next, and the steps stand below. What this computer lacks comes before everything: then nothing was started. All of it
 // is the server's projection, in the names of the drawing. Closing the panel does not stop the run.
-export function LocalRunPanel({ run, hidden, nameOf, inNames, onShow, onOpenSettings, onClose, children }: {
+export function LocalRunPanel({ run, hidden, nameOf, inNames, sample, onShow, onOpenSettings, onClose, children }: {
   run: LocalRun;
   hidden?: boolean; // the settings of a service have the place
   nameOf: (id: string) => string | undefined; // undefined for what is not on the drawing any more
   inNames: (id: string) => string; // the same, for the ids in a sentence of the server
+  sample?: { parts: number; onUse: () => void }; // sample code for parts of the design that have none
   onShow: (nodeId: string) => void;
   onOpenSettings: () => void;
   onClose: () => void;
@@ -49,8 +51,14 @@ export function LocalRunPanel({ run, hidden, nameOf, inNames, onShow, onOpenSett
       {run.error && <p role="alert" className="local-run-error" data-testid="local-run-error">{text(run.error)}</p>}
       {t && !lacking && t.status !== "running" && t.pendingChanges && t.status !== "ready" && <p className="local-run-note" data-testid="local-run-pending">Your changes are built when you pause.</p>}
       {t?.status === "idle" && !lacking && <p className="local-run-note">Builds this design in a local AWS on this computer, so that you can send it real requests. Nothing reaches your AWS account. The first time takes some minutes, because it is downloaded.</p>}
-      {t && !lacking && t.notices.map((n) => <p key={n} className="local-run-note" data-testid="local-run-notice">{n}</p>)}
+      {t && !lacking && !run.stopping && <OpenApps apps={openAppsOf(t)} nameOf={nameOf} />}
+      {t && !lacking && <Notices said={t.notices} />}
+      {t && !lacking && <Functions told={functionsOf(t)} />}
       {t && !lacking && <LeftOut parts={leftOutOf(t)} nameOf={nameOf} onShow={onShow} />}
+      {t && !lacking && !busy && !run.starting && !run.stopping && !!sample?.parts && <div className="local-sample" data-testid="local-sample">
+        <p>{sampleOffer(sample.parts)}</p>
+        <button onClick={() => { sample.onUse(); heading.current?.focus({ preventScroll: true }); }}>Use the sample code</button>
+      </div>}
       <div className="button-row">
         {main.is === "settings" && <button className="primary-action" data-testid="local-run-settings" onClick={onOpenSettings}>Open Settings</button>}
         {t && !busy && !run.stopping && <button className={mainClass("build")} data-testid="local-run-build" onClick={run.build} disabled={run.starting}>{t.status === "ready" && !lacking ? "Build again" : "Build locally"}</button>}
@@ -145,6 +153,28 @@ function Failure({ f, name, main, text, onShow }: { f: StepFailure; name?: strin
       </div>}
     </li>
   );
+}
+
+// The apps that can be opened in the browser, each with one address. The other ports of its image are only named.
+function OpenApps({ apps, nameOf }: { apps: OpenApp[]; nameOf: (id: string) => string | undefined }) {
+  const shown = apps.flatMap((a) => { const name = nameOf(a.nodeId); return name === undefined ? [] : [{ ...a, name }]; });
+  if (shown.length === 0) return null;
+  return <div className="local-open" data-testid="local-open">
+    <div className="button-row">{shown.map((a) => <PageLink key={a.nodeId} href={a.url} title={a.url}>Open {a.name}</PageLink>)}</div>
+    {shown.flatMap((a) => (a.others ?? []).map((o) => <p key={a.nodeId + o.port} className="local-run-note">Port {o.port} of {a.name} is at {o.url.replace(/^https?:\/\//, "")}.</p>))}
+  </div>;
+}
+
+// What the server says about the environment. More than one of these sentences would push the buttons away.
+function Notices({ said }: { said: string[] }) {
+  const list = said.map((n) => <p key={n} className="local-run-note" data-testid="local-run-notice">{n}</p>);
+  return said.length < 2 ? list : <details className="local-run-fold"><summary>{said.length} things to know about this environment</summary>{list}</details>;
+}
+
+// The code that runs as a function, and what starts each.
+function Functions({ told }: { told: string[] }) {
+  const list = told.map((s) => <p key={s} className="local-run-note" data-testid="local-run-function">{s}</p>);
+  return told.length <= 3 ? list : <details className="local-run-fold"><summary>{told.length} functions run your code</summary>{list}</details>;
 }
 
 // What the local AWS did not create, each in the server's sentence. More than a few would push the buttons away.

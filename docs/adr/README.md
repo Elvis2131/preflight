@@ -18,7 +18,7 @@ than as a routine implementation choice.
 | [009](ADR-009-connection-policy-and-evidence.md) | Connection policy: one evaluator, cited evidence, missing data is `not_assessable`, arrows show data flow | Accepted |
 | [010](ADR-010-service-catalogue.md) | Service catalogue on the server: listed, reviewed and simulated are three separate claims | Accepted |
 | [011](ADR-011-knowledge-upkeep.md) | Keeping the service records true: a machine may only propose to know less, and candidates are never activated | Accepted |
-| [012](ADR-012-calls-to-provider-addresses.md) | Calls to a provider's own address: the caller's way out decides, never the called service's security group | Proposed |
+| [012](ADR-012-calls-to-provider-addresses.md) | Calls to a provider's own address: the caller's way out decides, never the called service's security group | Accepted |
 
 Superseded ADRs stay in the log. Deleting one destroys the record of what was known when,
 which is the only thing that makes a later reversal auditable rather than arbitrary.

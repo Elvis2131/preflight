@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { checkFlociConnection, getFlociSettings, putFlociSettings, type FlociCheck, type FlociSettings } from "./api";
 import { K6SettingsSection, LLMSettingsSection } from "./EndpointSettingsSections";
-import { CHECK_TITLE, checkView, endpointHint, isDirty, isLoopbackHost, MODE_HELP, MODE_LABEL, type Mode } from "./flociSettings";
+import { CHECK_TITLE, checkView, endpointHint, isDirty, MODE_HELP, MODE_LABEL, type Mode } from "./flociSettings";
 
 // SettingsPanel (PC-181): where Preflight's local AWS (Floci) runs. Managed by Preflight on this
 // machine (the default), or a Floci server the user names. The server stores the choice and
@@ -72,7 +72,6 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
 
   const view = check ? checkView(check) : null;
   const warnings = (dirty ? undefined : saved?.warnings) ?? [];
-  const showLoopbackNote = mode === "external" && endpoint.trim() !== "" && isLoopbackHost(endpoint);
 
   return (
     <dialog ref={dialog} className="settings-dialog" data-testid="settings-dialog" aria-labelledby="settings-title" onCancel={onClose}>
@@ -104,7 +103,6 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             <p id="floci-endpoint-note" data-testid="floci-endpoint-note" className="setting-help" style={{ color: showHint && hint ? "var(--danger-ink)" : undefined }}>
               {showHint && hint ? hint : "Include the port. Floci needs no username or password."}
             </p>
-            {showLoopbackNote && <p role="note" data-testid="floci-loopback-note" className="setting-help">This address is on this machine. Inside an app's container, localhost is the container itself, so apps Preflight starts cannot reach it. Use an address the containers can reach, such as host.docker.internal.</p>}
             <button type="button" data-testid="floci-test" onClick={test} disabled={checking}>{checking ? "Testing…" : "Test connection"}</button>
             {view && check && (
               <div role="status" data-testid="floci-check" data-view={view} className="check-result">

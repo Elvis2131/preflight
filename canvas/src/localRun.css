@@ -12,6 +12,8 @@
 .local-run-panel > .local-run-error { padding: 9px 10px; border-left: 3px solid var(--danger-ink); border-radius: 0 7px 7px 0; background: var(--danger-soft); }
 .local-needs { display: grid; gap: 14px; }
 .local-run-fold { margin-top: 12px; }
+.local-open, .local-sample { margin-top: 14px; }
+.local-open > p, .local-sample > button { margin-top: 8px; }
 .local-left-out { margin: 8px 0 0; padding: 0; list-style: none; }
 .local-left-out li { display: flex; align-items: center; gap: 8px; min-height: 32px; border-top: 1px solid var(--line); }
 .local-left-out span { flex: 1; min-width: 0; padding: 6px 0; overflow-wrap: anywhere; }

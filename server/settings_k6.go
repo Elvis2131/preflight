@@ -1,7 +1,7 @@
 package server
 
 // Settings: the k6 load generator. k6 runs as a container on the same Docker as the app containers
-// (it reaches them by name on their private network; they publish no ports), so the setting is the
+// (it reaches them by name on their private network; a port they open is open on this computer only), so the setting is the
 // IMAGE it runs from: the pinned default, a newer tag, or the person's own registry mirror. Running k6
 // on another machine is not offered: it could not reach the app containers.
 
@@ -89,7 +89,7 @@ func (s *Store) SetK6Image(img string) (string, error) {
 func k6View(img string) K6SettingsView {
 	v := K6SettingsView{Image: img, DefaultImage: DefaultK6Image, IsDefault: img == DefaultK6Image}
 	v.Notes = []string{
-		"k6 runs as a container on this machine's Docker, next to your app containers, because it reaches them by name on their private network (they publish no ports). Running it on another machine is not offered.",
+		"k6 runs as a container on this machine's Docker, next to your app containers, because it reaches them by name on their private network. Running it on another machine is not offered.",
 	}
 	if !v.IsDefault {
 		v.Notes = append(v.Notes, "A different image runs as code on the apps' private network, with the same reach as the default. Use one you trust.")
