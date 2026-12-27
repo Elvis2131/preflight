@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -127,7 +128,10 @@ func newService(t *testing.T, doc core.CanvasDocument) (*pipeline.Service, *labR
 
 type dockerOK struct{}
 
-func (dockerOK) Run(context.Context, string, []string, io.Writer, string, ...string) error {
+func (dockerOK) Run(ctx context.Context, _ string, _ []string, out io.Writer, _ string, args ...string) error {
+	if slices.Contains(args, pipeline.CurlImage) {
+		return pipeline.Curl(ctx, out, args)
+	}
 	return nil
 }
 

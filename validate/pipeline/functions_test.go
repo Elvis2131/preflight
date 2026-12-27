@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"preflight/generate"
 	awsprovider "preflight/providers/aws"
 	"preflight/validate/locallab"
+	"preflight/validate/traffic"
 )
 
 // What Floci 2.2.0 answers to a call. The first was read from a Floci without access to Docker (2026-12-27). The second is what Docker says
@@ -87,6 +89,9 @@ func newLocalLambda(t *testing.T, answers map[string]string) (*localLambda, stri
 
 func (l *localLambda) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	target, service := r.Header.Get("X-Amz-Target"), "lambda"
+	if target == sendTarget { // from the code of the person
+		return
+	}
 	if target != "" {
 		service = "logs"
 	}
@@ -296,7 +301,7 @@ func functionStage(t *testing.T, endpoint string) (*AppsStage, locallab.StageEnv
 	s.patience = 5 * time.Second
 	s.HostOS = "darwin" // on Linux it asks Docker which kind it is, wherever these tests run
 	value := func(s string) json.RawMessage { v, _ := json.Marshal(s); return v }
-	e := locallab.StageEnv{Generation: 1, Lab: &locallab.Lab{RunID: "r-1"}, Container: "preflight-locallab-r-1", Result: &locallab.Result{Endpoint: endpoint,
+	e := locallab.StageEnv{Generation: 1, Lab: &locallab.Lab{RunID: "r-1"}, Container: "preflight-locallab-r-1", Result: &locallab.Result{Endpoint: cmp.Or(endpoint, "http://127.0.0.1:1"),
 		Outputs: map[string]json.RawMessage{
 			"lambda_function_" + res("writer") + "_function_name": value("preflight-writer"),
 			"lambda_function_" + res("alert") + "_function_name":  value("preflight-alert"),
@@ -345,6 +350,10 @@ func TestFunctions_RunWhereTheServerCan(t *testing.T) {
 		}
 		return nil
 	}
+	var r traffic.Running
+	s.onRunning = func(got traffic.Running) { r = got }
+	var calls heard
+	s.onCall = calls.add
 	emit, evs := collect()
 	stop, err := s.Run(context.Background(), e, emit)
 	if err != nil {
@@ -364,8 +373,29 @@ func TestFunctions_RunWhereTheServerCan(t *testing.T) {
 	}
 	wantVars := map[string]string{"FROM_THE_DESIGN": "kept", "PREFLIGHT_TABLE_POSITIONS_NAME": "positions", "POSITIONS_TABLE": "positions",
 		"PREFLIGHT_QUEUE_INCOMING_POSITIONS_URL": "http://floci:4566/000000000000/positions-in"}
+	// Each has an address of its own for the local AWS, so that it is known whose calls come there. No question had one.
+	wantVars["AWS_ENDPOINT_URL"] = l.functions["preflight-writer"]["AWS_ENDPOINT_URL"]
 	if got := l.functions["preflight-writer"]; !reflect.DeepEqual(got, wantVars) {
 		t.Errorf("variables of the function = %v\nwant %v", got, wantVars)
+	}
+	for _, name := range []string{"preflight-writer", "preflight-alert"} {
+		at := l.functions[name]["AWS_ENDPOINT_URL"]
+		if !strings.HasPrefix(at, "http://host.docker.internal:") || strings.HasSuffix(url, at[len("http://host.docker.internal"):]) {
+			t.Errorf("%s finds the local AWS at %q", name, at)
+		}
+		send(t, strings.Replace(at, "host.docker.internal", "127.0.0.1", 1), "")
+	}
+	if got := calls.all(); len(got) != 2 || got[0].From != "writer" || got[1].From != "alert" {
+		t.Errorf("calls = %+v", got)
+	}
+	if !reflect.DeepEqual(r.Functions, map[string]string{"writer": "preflight-writer", "alert": "preflight-alert"}) || !r.Covered["writer"] || !r.Covered["alert"] || !r.Covered["api"] || r.Unseen != nil ||
+		!reflect.DeepEqual(r.StartedBy, (*live).Functions) || !reflect.DeepEqual(r.Containers, (*live).Containers) {
+		t.Errorf("the watch was told %+v", r)
+	}
+	for _, vars := range l.asked {
+		if vars["AWS_ENDPOINT_URL"] != "" {
+			t.Errorf("a question was asked with %v", vars)
+		}
 	}
 	if l.images["preflight-writer"] != "sha256:writer" || l.images["preflight-alert"] != "sha256:alert" {
 		t.Errorf("images = %v; want the ones that were just built, by ID", l.images)

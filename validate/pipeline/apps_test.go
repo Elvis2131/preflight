@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,6 +20,7 @@ import (
 	"preflight/generate"
 	"preflight/providers"
 	"preflight/validate/locallab"
+	"preflight/validate/traffic"
 )
 
 type run struct {
@@ -28,15 +32,46 @@ type fake struct {
 	mu    sync.Mutex
 	calls []run
 	fn    func(r run, out io.Writer) error
+	// A container that tries to reach the recorder does so, unless there is no way. It is not among the calls.
+	noWay bool
+	tries []run
 }
 
-func (f *fake) Run(_ context.Context, _ string, _ []string, out io.Writer, name string, args ...string) error {
+func (f *fake) Run(ctx context.Context, _ string, _ []string, out io.Writer, name string, args ...string) error {
 	r := run{name, append([]string(nil), args...)}
 	f.mu.Lock()
+	if strings.Contains(strings.Join(args, " "), "preflight-reach-") {
+		f.tries = append(f.tries, r)
+		f.mu.Unlock()
+		if args[0] == "run" && f.noWay {
+			return errors.New("exit status 7")
+		}
+		return Curl(ctx, out, args)
+	}
 	f.calls = append(f.calls, r)
 	f.mu.Unlock()
 	if f.fn != nil {
 		return f.fn(r, out)
+	}
+	return nil
+}
+
+// Curl gets the addresses among args as a container does: it has another name for this computer.
+func Curl(ctx context.Context, out io.Writer, args []string) error {
+	for _, a := range args {
+		if !strings.HasPrefix(a, "http://") {
+			continue
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.Replace(a, "host.docker.internal", "127.0.0.1", 1), nil)
+		if err != nil {
+			return err
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return err
+		}
+		_, _ = io.Copy(out, resp.Body)
+		_ = resp.Body.Close()
 	}
 	return nil
 }
@@ -87,7 +122,7 @@ func design(t *testing.T, apiDir, workerDir string) (core.CanvasDocument, genera
 }
 
 func result() *locallab.Result {
-	return &locallab.Result{Outputs: map[string]json.RawMessage{
+	return &locallab.Result{Endpoint: "http://127.0.0.1:1", Outputs: map[string]json.RawMessage{
 		"sqs_queue_jobs_url":           json.RawMessage(`"http://localhost:4566/000000000000/jobs"`),
 		"db_instance_payments_address": json.RawMessage(`"172.17.0.2"`),
 		"db_instance_payments_port":    json.RawMessage(`5432`),
@@ -230,9 +265,10 @@ func TestAppsStage_NoLinkedApp_SkipsBothStepsAndStartsNothing(t *testing.T) {
 	build, rt := &fake{}, &fake{}
 	emit, evs := collect()
 	stop, err := stage(t, doc, b, build, rt).Run(context.Background(), env(), emit)
-	if err != nil || stop != nil {
-		t.Fatalf("stop=%v err=%v; want neither", stop != nil, err)
+	if err != nil || stop == nil { // the watch of the environment is there all the same, and has to end
+		t.Fatalf("stop=%v err=%v", stop != nil, err)
 	}
+	stop(context.Background())
 	if len(build.calls)+len(rt.calls) != 0 {
 		t.Error("a command ran although no app is linked")
 	}
@@ -379,79 +415,169 @@ func TestAppsStage_AnExternalServerIsWhatTheAppsAreTold(t *testing.T) {
 	}
 }
 
-// A server of the person's own on this computer: the apps get the name a container has for it, in the address of the queue
-// as well. That a port on 127.0.0.1 is out of reach is said with Docker Engine on Linux, and only there.
+// A server of the person's own on this computer. Each app gets a port of its own that leads there, in the address of the queue as well, and
+// the server reads the name that a container has for it. Where a container does not reach the recorder, the apps get that name themselves.
+// That a port on 127.0.0.1 is out of reach is said with Docker Engine on Linux, and only there.
 func TestAppsStage_AServerOnThisComputer(t *testing.T) {
+	const engine = "Ubuntu 24.04 LTS"
 	for _, c := range []struct {
-		os, docker string
-		warned     bool
-	}{{"darwin", "never asked", false}, {"linux", "Docker Desktop", false}, {"linux", "Ubuntu 24.04 LTS", true}, {"linux", "", false}} {
-		doc, b := design(t, appDir(t), appDir(t))
-		rt := &fake{}
-		var env1 string
-		rt.fn = func(r run, out io.Writer) error {
-			switch r.args[0] {
-			case "info":
-				if c.docker == "" {
-					return errors.New("exit status 1")
+		name, os, docker, gateway string
+		noWay, seen, warned       bool
+	}{
+		{name: "a Mac", os: "darwin", docker: "never asked", seen: true},
+		{name: "Docker Desktop on Linux", os: "linux", docker: "Docker Desktop", seen: true},
+		{name: "Docker that does not answer", os: "linux", seen: true},
+		{name: "Docker Engine", os: "linux", docker: engine, gateway: "127.0.0.1", seen: true}, // 172.17.0.1 in life
+		{name: "Docker Engine without a gateway", os: "linux", docker: engine, warned: true},
+		{name: "Docker Engine that listens everywhere", os: "linux", docker: engine, gateway: "0.0.0.0", warned: true},
+		{name: "Docker Engine behind a firewall", os: "linux", docker: engine, gateway: "127.0.0.1", noWay: true, warned: true},
+		{name: "a Mac without a way", os: "darwin", docker: "never asked", noWay: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			floci, asked := standIn(t)
+			doc, b := design(t, appDir(t), appDir(t))
+			rt := &fake{noWay: c.noWay}
+			envs := map[string]map[string]string{}
+			rt.fn = func(r run, out io.Writer) error {
+				switch {
+				case r.args[0] == "info":
+					if c.docker == "" {
+						return errors.New("exit status 1")
+					}
+					io.WriteString(out, c.docker+"\n")
+				case r.args[0] == "network" && r.args[1] == "inspect":
+					io.WriteString(out, c.gateway+" \n")
+				case r.args[0] == "run":
+					node, vars := variables(r)
+					envs[node] = vars
 				}
-				io.WriteString(out, c.docker+"\n")
-			case "run":
-				i := slices.Index(r.args, "--env-file")
-				if text, _ := os.ReadFile(r.args[i+1]); strings.Contains(string(text), "PREFLIGHT_QUEUE_JOBS_URL") {
-					env1 = string(text)
+				return nil
+			}
+			e := env()
+			e.ExternalEndpoint, e.Container = strings.Replace(floci, "127.0.0.1", "localhost", 1), ""
+			emit, evs := collect()
+			s := stage(t, doc, b, &fake{}, rt)
+			s.HostOS = c.os
+			var live *LiveEnv
+			s.OnLive = func(l *LiveEnv) { live = l }
+			var r traffic.Running
+			s.onRunning = func(got traffic.Running) { r = got }
+			var calls heard
+			s.onCall = calls.add
+			stop, err := s.Run(context.Background(), e, emit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			direct := strings.Replace(e.ExternalEndpoint, "localhost", "host.docker.internal", 1)
+			api, worker := envs["api"]["AWS_ENDPOINT_URL"], envs["worker"]["AWS_ENDPOINT_URL"]
+			if want := api + "/000000000000/jobs"; envs["api"]["PREFLIGHT_QUEUE_JOBS_URL"] != want {
+				t.Errorf("the queue is at %q, want %q", envs["api"]["PREFLIGHT_QUEUE_JOBS_URL"], want)
+			}
+			if live.AWSPort["api"] != portOf(api) || live.AWSPort["worker"] != portOf(worker) || portOf(api) == 0 {
+				t.Errorf("connections are counted at %v, and the apps use %s and %s", live.AWSPort, api, worker)
+			}
+			var notices []string
+			if !c.seen {
+				if api != direct || worker != direct {
+					t.Errorf("the apps got %q and %q, want %q", api, worker, direct)
+				}
+				if want := []traffic.Unseen{{NodeID: "api", Reason: unseenHere}, {NodeID: "worker", Reason: unseenHere}}; !reflect.DeepEqual(r.Unseen, want) || len(r.Covered) != 0 {
+					t.Errorf("unseen %v, covered %v", r.Unseen, r.Covered)
+				}
+				notices = []string{noticeUnseen}
+			} else {
+				if api == direct || api == worker || !strings.HasPrefix(api, "http://host.docker.internal:") {
+					t.Errorf("the apps got %q and %q; want an address each", api, worker)
+				}
+				if !reflect.DeepEqual(r.Covered, map[string]bool{"api": true, "worker": true}) || r.Unseen != nil {
+					t.Errorf("unseen %v, covered %v", r.Unseen, r.Covered)
+				}
+				send(t, strings.Replace(api, "host.docker.internal", "127.0.0.1", 1), strings.TrimPrefix(api, "http://"))
+				if got, want := asked(), []string{strings.TrimPrefix(direct, "http://")}; !slices.Equal(got, want) {
+					t.Errorf("the server was asked as %q, want %q", got, want)
+				}
+				if got := calls.all(); len(got) != 1 || got[0].From != "api" || got[0].To != "jobs" || got[0].Operation != "SendMessage" {
+					t.Errorf("calls = %+v", got)
 				}
 			}
-			return nil
-		}
-		e := env()
-		e.ExternalEndpoint, e.Container = "http://localhost:4577", ""
-		emit, evs := collect()
-		s := stage(t, doc, b, &fake{}, rt)
-		s.HostOS = c.os
-		if _, err := s.Run(context.Background(), e, emit); err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(env1, "AWS_ENDPOINT_URL=http://host.docker.internal:4577\n") || !strings.Contains(env1, "PREFLIGHT_QUEUE_JOBS_URL=http://host.docker.internal:4577/000000000000/jobs\n") {
-			t.Errorf("%s: the app got %q", c.os, env1)
-		}
-		warned := 0
-		for _, ev := range *evs {
-			if strings.Contains(ev.Message, "Docker Engine on Linux") {
-				warned++
+			if got := say(*evs, locallab.PhaseNotice); !slices.Equal(got, notices) {
+				t.Errorf("the person reads %q, want %q", got, notices)
 			}
-		}
-		if want := map[bool]int{true: 2}[c.warned]; warned != want {
-			t.Errorf("%s with %q: said %d times, want %d (once for each app)", c.os, c.docker, warned, want)
-		}
-		if c.os == "darwin" && rt.count("docker", "info") != 0 {
-			t.Error("Docker was asked for what the system says already")
-		}
+			warned := 0
+			for _, ev := range *evs {
+				if strings.Contains(ev.Message, "Docker Engine on Linux") {
+					warned++
+				}
+			}
+			if want := map[bool]int{true: 2}[c.warned]; warned != want {
+				t.Errorf("said %d times, want %d (once for each app)", warned, want)
+			}
+			if c.os == "darwin" && rt.count("docker", "info") != 0 {
+				t.Error("Docker was asked for what the system says already")
+			}
+			stop(context.Background())
+			if c.seen && open(portOf(api)) {
+				t.Error("the recorder is still there")
+			}
+			if c.docker == engine && c.gateway == "127.0.0.1" && subs(rt.tries) != map[bool]string{false: "network create,run,network rm", true: "network create,run,rm,network rm"}[c.noWay] {
+				t.Errorf("tried with %s", subs(rt.tries))
+			}
+		})
 	}
 }
 
+// The person opens an app at an address of the runner, which leads to where Docker has published it.
 func TestAppsStage_AnAppThatCanBeOpenedSaysWhere(t *testing.T) {
 	doc, b := design(t, appDir(t), appDir(t))
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "the app at "+r.Host) }))
+	defer app.Close()
 	rt := &fake{fn: func(r run, out io.Writer) error {
 		switch {
 		case r.args[0] == "image" && strings.Contains(r.args[len(r.args)-1], "api"):
-			io.WriteString(out, `{"8080/tcp":{}}`)
+			io.WriteString(out, `{"8080/tcp":{},"8443/tcp":{}}`)
 		case r.args[0] == "port":
-			io.WriteString(out, "8080/tcp -> 127.0.0.1:55001\n")
+			io.WriteString(out, "8080/tcp -> "+strings.TrimPrefix(app.URL, "http://")+"\n8443/tcp -> 127.0.0.1:55002\n")
 		}
 		return nil
 	}}
 	emit, evs := collect()
-	if _, err := stage(t, doc, b, &fake{}, rt).Run(context.Background(), env(), emit); err != nil {
+	s := stage(t, doc, b, &fake{}, rt)
+	var live *LiveEnv
+	s.OnLive = func(l *LiveEnv) { live = l }
+	stop, err := s.Run(context.Background(), env(), emit)
+	if err != nil {
 		t.Fatal(err)
 	}
+	at := ""
 	for _, e := range *evs {
-		var want []locallab.AppPort
-		if e.Phase == locallab.PhaseAppRunning && e.NodeID == "api" {
-			want = []locallab.AppPort{{Port: 8080, URL: "http://127.0.0.1:55001"}}
+		if e.Phase != locallab.PhaseAppRunning || e.NodeID != "api" {
+			if e.Ports != nil {
+				t.Errorf("%s %s has %v", e.Phase, e.NodeID, e.Ports)
+			}
+			continue
 		}
-		if !reflect.DeepEqual(e.Ports, want) {
-			t.Errorf("%s %s has %v, want %v", e.Phase, e.NodeID, e.Ports, want)
+		if len(e.Ports) != 2 || e.Ports[0].Port != 8080 || e.Ports[1] != (locallab.AppPort{Port: 8443, URL: "https://127.0.0.1:55002"}) {
+			t.Fatalf("ports = %v", e.Ports)
 		}
+		at = e.Ports[0].URL
+	}
+	if u, err := url.Parse(at); err != nil || u.Hostname() != "127.0.0.1" || at == app.URL {
+		t.Fatalf("the app is at %q; want an address of the runner on this computer", at)
+	}
+	resp, err := http.Get(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	said, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(said) != "the app at "+strings.TrimPrefix(at, "http://") {
+		t.Errorf("the person reads %q", said)
+	}
+	if !reflect.DeepEqual(live.Ports, map[string][]int{"api": {8080, 8443}}) || live.Traffic == nil {
+		t.Errorf("ports = %v, traffic = %v", live.Ports, live.Traffic)
+	}
+	stop(context.Background())
+	if open(portOf(at)) {
+		t.Error("the address is still there")
 	}
 }
