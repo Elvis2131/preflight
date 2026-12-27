@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -293,6 +294,7 @@ func (q *quiet) CallsSince(t time.Time) []traffic.Call {
 	return q.calls(t)
 }
 func (q *quiet) LogSince(context.Context, string, time.Time) ([]string, error) { return nil, nil }
+func (q *quiet) Starts(context.Context, string, time.Time) ([]string, error)   { return nil, nil }
 func (q *quiet) Stopped(context.Context, string) *traffic.Stop                 { return nil }
 func (q *quiet) Show(s traffic.TestState)                                      { q.states = append(q.states, s) }
 
@@ -306,6 +308,18 @@ func (f proberFunc) Do(_ context.Context, container string, port int, method, pa
 	}
 	return a
 }
+
+// gatewayRule is what the code of a design has for the arrow from IoT Core to a stream.
+var gatewayRule = map[string][]byte{"main.tf": []byte(`# preflight:node iot
+resource "aws_iot_topic_rule" "gateway" {
+  kinesis {
+    stream_name = aws_kinesis_stream.telemetry.name
+  }
+}
+
+# preflight:node stream
+resource "aws_kinesis_stream" "telemetry" {}
+`)}
 
 // smallFleet is IoT Core, a stream, a function and a table, and beside them a load balancer with an app and a function behind it.
 func smallFleet(endpoint string) *LiveEnv {
@@ -324,30 +338,37 @@ func smallFleet(endpoint string) *LiveEnv {
 	add("api", "Orders API", "aws_ecs_service.api", link)
 	add("fn", "Orders function", "aws_lambda_function.orders", link)
 	add("jobs", "Jobs", "aws_sqs_queue.jobs", nil)
-	return &LiveEnv{Doc: core.CanvasDocument{Nodes: nodes}, Bundle: generate.Bundle{Addresses: addresses}, Endpoint: endpoint, Region: "eu-west-1",
+	var edges []core.CanvasEdge
+	for _, a := range [][2]string{{"iot", "stream"}, {"stream", "writer"}, {"writer", "positions"}, {"lb", "api"}, {"lb", "fn"}, {"jobs", "writer"}} {
+		edges = append(edges, core.CanvasEdge{ID: a[0] + a[1], Type: core.EdgeTypeRoutesTo, From: a[0], To: a[1]})
+	}
+	return &LiveEnv{Doc: core.CanvasDocument{Nodes: nodes, Edges: edges}, Bundle: generate.Bundle{Addresses: addresses, Files: gatewayRule}, Endpoint: endpoint, Region: "eu-west-1",
 		Containers: map[string]string{"api": "c-api"}, Functions: map[string][]string{"writer": {"stream"}, "fn": nil}, Ports: map[string][]int{"api": {3000, 9000}},
 		Outputs: map[string]string{"kinesis_stream_telemetry_name": "telemetry", "dynamodb_table_positions_name": "positions", "lambda_function_orders_function_name": "orders-1",
 			"lambda_function_writer_function_name": "writer-1", "sqs_queue_jobs_url": "http://localhost:4566/000000000000/jobs"}}
 }
 
 func TestRunJourneys_APositionGoesIntoIoTCore(t *testing.T) {
-	arrived := false
+	var arrived atomic.Bool
 	url, got := fakeAWS(t, func(a asked) (int, string) {
 		_, operation, _ := strings.Cut(a.target, ".")
 		switch {
 		case strings.HasPrefix(a.path, "/topics/"):
-			arrived = true
+			arrived.Store(true)
 		case operation == "ListShards":
 			return 200, `{"Shards":[{"ShardId":"s-0"}]}`
 		case operation == "GetShardIterator":
 			return 200, `{"ShardIterator":"i"}`
-		case operation == "GetRecords" && arrived:
+		case operation == "GetRecords" && arrived.Load():
 			return 200, `{"Records":[{"SequenceNumber":"1"}],"NextShardIterator":"i"}`
 		}
 		return 200, `{}`
 	})
 	live := smallFleet(url)
 	env := &quiet{calls: func(since time.Time) []traffic.Call {
+		if !arrived.Load() {
+			return nil
+		}
 		return []traffic.Call{{At: since, From: "writer", To: "positions", Service: "dynamodb", Operation: "PutItem", Items: 1, Status: 200, Ms: 7}}
 	}}
 	out, err := runJourneys(context.Background(), live, env, nil, JourneysRequest{Journeys: []JourneyRun{{ID: "position", Path: []string{"internet", "iot", "stream", "writer", "positions"},

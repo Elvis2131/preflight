@@ -75,6 +75,7 @@ type event struct {
 	EventID   string `json:"eventId"`
 	Timestamp int64  `json:"timestamp"`
 	Message   string `json:"message"`
+	Stream    string `json:"logStreamName"`
 }
 
 func (e event) time() time.Time { return time.UnixMilli(e.Timestamp) }

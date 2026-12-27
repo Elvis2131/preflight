@@ -8,7 +8,10 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"preflight/core"
 	"preflight/validate/journeyrun"
 )
 
@@ -40,7 +43,12 @@ func TestDockerProber_SendsFromTheAppsNetwork_WithNoPublishedPort_AndReadsTheAns
 	answer := "{}\n201 0.041"
 	f := &fake{fn: func(r run, out io.Writer) error { out.Write([]byte(answer)); return nil }}
 	prober := dockerProber{runner: f, network: "preflight-net-r1", runID: "r1"}
-	if a := prober.Do(context.Background(), "preflight-app-r1-api", 8080, "POST", "/orders", `{"item":"x"}`); !reflect.DeepEqual(a, journeyrun.Answer{Status: 201, Ms: 41}) {
+	do := func(method, body string) journeyrun.Answer {
+		a := prober.Do(context.Background(), "preflight-app-r1-api", 8080, method, "/orders", body)
+		a.Left = time.Time{}
+		return a
+	}
+	if a := do("POST", `{"item":"x"}`); !reflect.DeepEqual(a, journeyrun.Answer{Status: 201, Ms: 41}) {
 		t.Fatalf("got %+v", a)
 	}
 	args := strings.Join(f.calls[0].args, " ")
@@ -62,7 +70,7 @@ func TestDockerProber_SendsFromTheAppsNetwork_WithNoPublishedPort_AndReadsTheAns
 		"{\"error\":\"" + strings.Repeat("a", 1<<20): {Status: 404, Ms: 41},
 	} {
 		answer = body + "\n404 0.041"
-		if a := prober.Do(context.Background(), "c", 1, "GET", "/", ""); !reflect.DeepEqual(a, want) {
+		if a := do("GET", ""); !reflect.DeepEqual(a, want) {
 			t.Errorf("an answer of %d bytes gave %+v, want %+v", len(body), a, want)
 		}
 	}
@@ -73,6 +81,54 @@ func TestDockerProber_SendsFromTheAppsNetwork_WithNoPublishedPort_AndReadsTheAns
 	}
 	if a := prober.Do(context.Background(), "c", 1, "GET", "/", ""); a.Status != 0 || a.NoAnswer != "curl: (7) Failed to connect to x port 8080" {
 		t.Errorf("got %+v", a)
+	}
+}
+
+// curl waits for a body after -X HEAD, and no server sends one.
+func TestDockerProber_AsksForTheHeadersWithTheOptionForThat(t *testing.T) {
+	f := &fake{fn: func(_ run, out io.Writer) error { out.Write([]byte("\n200 0.004")); return nil }}
+	prober := dockerProber{runner: f, network: "preflight-net-r1", runID: "r1"}
+	if a := prober.Do(context.Background(), "c", 1, "HEAD", "/", `{"a":1}`); a.Status != 200 || a.NoAnswer != "" {
+		t.Errorf("got %+v", a)
+	}
+	args := strings.Join(f.calls[0].args, " ")
+	if !strings.Contains(args, " --head -o /dev/null http://c:1/") || strings.Contains(args, "-X") || strings.Contains(args, "--data-raw") {
+		t.Errorf("the command is %q", args)
+	}
+}
+
+// Docker starts a container before the request leaves, and removes it after the answer. Neither is time of the app.
+func TestDockerProber_SaysWhenTheRequestLeft(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		began := time.Now()
+		f := &fake{fn: func(_ run, out io.Writer) error {
+			time.Sleep(1500 * time.Millisecond)
+			out.Write([]byte("{}"))
+			out.Write([]byte("\n200 0.250"))
+			time.Sleep(700 * time.Millisecond)
+			return nil
+		}}
+		a := dockerProber{runner: f, network: "preflight-net-r1", runID: "r1"}.Do(t.Context(), "c", 1, "GET", "/", "")
+		if left := a.Left.Sub(began); left != 1250*time.Millisecond || a.Ms != 250 {
+			t.Errorf("the request left after %s and took %d ms", left, a.Ms)
+		}
+	})
+}
+
+func TestTestInput_HasTheArrowsAndWhatTheBundleWires(t *testing.T) {
+	live := smallFleet("")
+	live.Doc.Nodes = append(live.Doc.Nodes, core.CanvasNode{ID: "endpoint", ServiceID: "aws_vpc_endpoint"}, core.CanvasNode{ID: "vpc", ServiceID: "aws_vpc"})
+	live.Doc.Edges = append(live.Doc.Edges, core.CanvasEdge{Type: core.EdgeTypeRoutesTo, From: "api", To: "endpoint"}, core.CanvasEdge{Type: core.EdgeTypeRoutesTo, From: "endpoint", To: "positions"},
+		core.CanvasEdge{Type: core.EdgeTypeContainedIn, From: "api", To: "vpc"})
+	in := live.testInput()
+	if want := map[string][]string{"iot": {"stream"}}; !reflect.DeepEqual(in.Wired, want) {
+		t.Errorf("the bundle wires %v, want %v", in.Wired, want)
+	}
+	if got, want := in.Arrows["api"], []string{"endpoint", "positions"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the arrows of the app lead to %v, want %v", got, want)
+	}
+	if in.Past == nil {
+		t.Error("the tests of a request do not know of each other")
 	}
 }
 

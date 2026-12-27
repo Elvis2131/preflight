@@ -65,6 +65,37 @@ func EventRules(b generate.Bundle) map[string][]string {
 	return triggers(parts, "aws_cloudwatch_event_target")
 }
 
+// PassesOn says for each bus and IoT Core of the bundle which parts its rules send to, by canvas node and in a stable order. The code has
+// nothing of that kind for a topic or a bucket (generate/named.go and storage.go), so one of those is never in it.
+func PassesOn(b generate.Bundle) map[string][]string {
+	parts, _ := partsOf(b.Files)
+	out := map[string][]string{}
+	for addr, p := range parts {
+		typ, _, _ := strings.Cut(addr, ".")
+		from := p.node // a rule of IoT Core stands with the part that it is of
+		if typ == "aws_cloudwatch_event_target" {
+			from = ""
+			for _, need := range p.needs {
+				if strings.HasPrefix(need, "aws_cloudwatch_event_bus.") {
+					from = parts[need].node
+				}
+			}
+		} else if typ != "aws_iot_topic_rule" {
+			continue
+		}
+		for _, need := range p.needs {
+			if to := parts[need].node; from != "" && to != "" && to != from && !strings.HasPrefix(need, "aws_iam_") {
+				out[from] = append(out[from], to)
+			}
+		}
+	}
+	for from, all := range out {
+		slices.Sort(all)
+		out[from] = slices.Compact(all)
+	}
+	return out
+}
+
 // triggers says what the resources of a type join to each function.
 func triggers(parts map[string]part, typ string) map[string][]string {
 	out := map[string][]string{}

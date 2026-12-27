@@ -4,12 +4,13 @@ package journeyrun
 //
 //  1. A call that the code of a part made about the next one. Who made it is certain (validate/traffic).
 //  2. A sign that linked code got to work after what it reads from had the test: it took a message, or it runs as a function and made a
-//     call or wrote to its log.
+//     call or wrote to its log. Reading what is stored is none: an app does that whenever it likes.
 //  3. A queue, a table or a stream that holds more than before. Who put it there is not certain, so this says nothing against a call that
 //     is known.
 //  4. What the reader of a queue did, when it takes the messages before anybody can count them.
 //
-// A hop fails when a part that got the test has a problem (traffic.Diagnose), or had its time and passed nothing on. All else is not known.
+// A hop fails when a part that got the test has a problem (traffic.Diagnose), or had its time and passed nothing on. All else is not known,
+// and so is a hop that the drawing has no arrow for, or that the code of the design does not connect.
 
 import (
 	"cmp"
@@ -20,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"preflight/core"
 	"preflight/validate/traffic"
 )
 
@@ -40,6 +42,13 @@ type finding struct {
 	hold bool
 	// reached is true for a hop that nothing shows and that must have worked, because of what was seen behind it.
 	reached bool
+	// silent is true for a failure that is only that nothing was seen, and notReached for one that is because of another hop.
+	silent, notReached bool
+	// lies is true when the message is still where it was, so that nothing behind it can be from it.
+	lies bool
+	// ends says why nothing is to be expected of the next part, in words that go on after "here:". why is what a test that shows nothing
+	// more says at its end.
+	ends, why string
 }
 
 func (in Input) name(id string) string {
@@ -56,10 +65,43 @@ func (in Input) function(n string) bool  { _, ok := in.Functions[n]; return ok }
 func (in Input) container(n string) bool { _, ok := in.Apps[n]; return ok }
 func (in Input) linked(n string) bool    { return in.function(n) || in.container(n) }
 
-// starts reports whether from starts the function fn. Functions has the queues, streams and buses that do.
-func (in Input) starts(from, fn string) bool {
-	starters, ok := in.Functions[fn]
-	return ok && (slices.Contains(starters, from) || passes[in.Types[from]] && in.Types[from] != "aws_cloudwatch_event_bus")
+// starts reports whether from starts the function fn here. Functions has everything that does.
+func (in Input) starts(from, fn string) bool { return slices.Contains(in.Functions[fn], from) }
+
+// asked reports whether node keeps its messages until somebody asks for them.
+func (in Input) asked(node string) bool {
+	hands, holds := passes[in.Types[node]]
+	return holds && !hands
+}
+
+// drawn reports whether an arrow leads from one part to the other.
+func (in Input) drawn(from, to string) bool {
+	return in.Arrows == nil || from == core.JourneyInternetSentinel || slices.Contains(in.Arrows[from], to)
+}
+
+// connections are what a part needs to pass messages on, in words. The code that Preflight makes has none for a topic and a bucket yet, and
+// for IoT Core only to some services (generate/named.go, storage.go and devices.go).
+var connections = map[string]string{
+	"aws_iot_topic_rule": "a rule, and Preflight does not write that one yet", "aws_sns_topic": "a subscription, and Preflight does not write one yet",
+	"aws_s3_bucket": "a notification, and Preflight does not write one yet", "aws_cloudwatch_event_bus": "a rule, and the local environment has none",
+	"aws_kinesis_stream": "a trigger, and the local environment has none", "aws_sqs_queue": "a trigger, and the local environment has none",
+}
+
+// unwired says what is missing where the drawing has a part pass messages on and nothing does that here. It is "" where nothing is missing,
+// and for a program that asks for what it wants itself.
+func (in Input) unwired(from, to string) string {
+	hands, holds := passes[in.Types[from]]
+	switch {
+	case !holds || !in.alive(to) || in.idle(to):
+		return ""
+	case in.function(to):
+		if in.starts(from, to) {
+			return ""
+		}
+	case !hands || in.container(to) && in.Types[from] == "aws_s3_bucket" || slices.Contains(in.Wired[from], to):
+		return ""
+	}
+	return connections[in.Types[from]]
 }
 
 // idle reports whether node is the code of a function that runs in a container here, where no queue or stream starts it.
@@ -112,10 +154,10 @@ func (r *run) takers(node string) []string {
 	return out
 }
 
-// emptied reports whether messages can be gone from node before anybody counts them. A stream keeps its records.
+// emptied reports whether messages can be gone from node before anybody counts them. A stream keeps its records, and a bucket its objects.
 func (r *run) emptied(node string) bool {
 	_, counted := r.before[node]
-	if _, holds := passes[r.in.Types[node]]; !holds || counted && r.in.Types[node] == "aws_kinesis_stream" {
+	if _, holds := passes[r.in.Types[node]]; !holds || r.in.Types[node] == "aws_s3_bucket" || counted && r.in.Types[node] == "aws_kinesis_stream" {
 		return false
 	}
 	return len(r.takers(node)) > 0
@@ -128,7 +170,7 @@ func (r *run) calls() []traffic.Call {
 	if r.in.Evidence == nil {
 		return nil
 	}
-	return r.in.Evidence.CallsSince(r.sentAt)
+	return r.in.Evidence.CallsSince(r.since)
 }
 
 func (r *run) callsOf(node, about string) []traffic.Call {
@@ -145,7 +187,7 @@ func (r *run) logOf(ctx context.Context, node string) []string {
 	if r.in.Evidence == nil {
 		return nil
 	}
-	log, err := r.in.Evidence.LogSince(ctx, node, r.sentAt)
+	log, err := r.in.Evidence.LogSince(ctx, node, r.since)
 	if err != nil {
 		return nil
 	}
@@ -192,11 +234,14 @@ func count(n int, what string) string {
 // seen looks for evidence that a hop worked. It gives nothing when there is none so far.
 func (r *run) seen(ctx context.Context, from, to string) finding {
 	in := r.in
+	if in.unwired(from, to) != "" {
+		return finding{}
+	}
 	certain := in.linked(from) && r.covers(from)
 	if certain {
 		for _, c := range r.callsOf(from, to) {
 			if says := r.reached(c); says != "" {
-				return finding{status: Passed, reason: says, at: ended(c), hold: r.isLast(to) && in.linked(to)}
+				return finding{status: Passed, reason: says, at: ended(c), hold: r.isLast(to) && (in.linked(to) || r.others && in.function(from))}
 			}
 		}
 		certain = r.elsewhere(from) == nil // such a call may have been this one
@@ -217,6 +262,9 @@ func (r *run) seen(ctx context.Context, from, to string) finding {
 			}
 			return f
 		}
+	}
+	if !r.emptied(to) {
+		return finding{}
 	}
 	for _, reader := range r.takers(to) {
 		if f := r.worked(ctx, reader, to); f.status != "" {
@@ -242,6 +290,9 @@ func ended(c traffic.Call) time.Time { return c.At.Add(time.Duration(c.Ms) * tim
 func (r *run) worked(ctx context.Context, node, from string) finding {
 	name, last := r.in.name(node), r.isLast(node)
 	if r.in.container(node) {
+		if !r.in.asked(from) {
+			return finding{}
+		}
 		for _, c := range r.callsOf(node, from) {
 			if took(c, from) {
 				return finding{status: Passed, at: ended(c), hold: last, reason: fmt.Sprintf("%s took %s from %s (%s).", name, count(c.Items, "message"), r.in.name(from), c.Operation)}
@@ -255,8 +306,10 @@ func (r *run) worked(ctx context.Context, node, from string) finding {
 	if calls := r.callsOf(node, ""); len(calls) > 0 {
 		return finding{status: Passed, at: calls[0].At, hold: last, reason: fmt.Sprintf("%s ran: it made the call %s.", name, calls[0].Operation)}
 	}
-	if len(r.logOf(ctx, node)) > 0 {
-		return finding{status: Passed, at: time.Now(), hold: true, reason: name + " ran: it wrote to its log."}
+	if log := r.logOf(ctx, node); len(log) > 0 {
+		if _, old := r.news(node, log); old == "" { // otherwise it may still be at work on what it had before
+			return finding{status: Passed, at: time.Now(), hold: true, reason: name + " ran: it wrote to its log."}
+		}
 	}
 	return finding{}
 }
@@ -266,18 +319,43 @@ func (r *run) isLast(node string) bool {
 	return slices.Contains(r.groups[len(r.groups)-1], node)
 }
 
-// seenBehind reports whether something was seen behind hop i that can only be there because that hop worked.
-func (r *run) seenBehind(ctx context.Context, i int) bool {
-	for j := i + 1; j < len(r.res.Hops); j++ {
-		h := r.res.Hops[j]
-		if r.group[j] == r.group[i] || r.group[j] == r.group[i]+1 && h.From != r.res.Hops[i].To || h.Status != "" {
-			continue
+// seenBehind reports whether something was seen on the way that goes on from hop i. To be sure, it has to be something that can only be there
+// because that hop worked: nothing that another way leads to as well, and no call of an app, which makes some whenever it likes.
+func (r *run) seenBehind(ctx context.Context, i int, sure bool) bool {
+	behind := map[string]bool{r.res.Hops[i].To: true}
+	if sure && slices.ContainsFunc(r.hopsFrom(r.group[i]), func(h Hop) bool { return h.To == r.res.Hops[i].To && h.From != r.res.Hops[i].From }) {
+		return false
+	}
+	for at := r.group[i] + 1; at < len(r.groups) && len(behind) > 0; at++ {
+		next, besides := map[string]bool{}, map[string]bool{}
+		hops := r.hopsFrom(at)
+		for _, h := range hops {
+			besides[h.To] = besides[h.To] || !behind[h.From]
 		}
-		if r.seen(ctx, h.From, h.To).status == Passed {
-			return true
+		for _, h := range hops {
+			if !behind[h.From] || !r.in.drawn(h.From, h.To) || sure && besides[h.To] {
+				continue
+			}
+			if !(sure && r.in.container(h.From)) && r.seen(ctx, h.From, h.To).status == Passed {
+				return true
+			}
+			next[h.To] = r.in.alive(h.To) && !r.in.idle(h.To) && r.in.unwired(h.From, h.To) == ""
 		}
+		maps.DeleteFunc(next, func(_ string, goes bool) bool { return !goes })
+		behind = next
 	}
 	return false
+}
+
+// hopsFrom are the hops that leave one place of the path.
+func (r *run) hopsFrom(at int) []Hop {
+	var out []Hop
+	for i, h := range r.res.Hops {
+		if r.group[i] == at {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 // wrong finds the problem because of which a hop does not work, or nil. f is what was seen of the hop, and over is true when nobody waits
@@ -292,13 +370,17 @@ func (r *run) wrong(ctx context.Context, from, to string, f finding, over bool) 
 		}
 	}
 	if f.status == Passed {
-		if f.hold {
+		switch {
+		case !f.hold:
+			return nil
+		case r.in.linked(to):
 			return r.broken(ctx, to, over)
 		}
-		return nil
+		return r.broken(ctx, from, over)
 	}
 	if r.in.linked(from) {
-		if p := r.broken(ctx, from, over); p != nil && (r.got[from] || p.Kind == traffic.KindStopped) {
+		// Where nobody waits for anything, nothing is missing, and an app that answered may write what it likes.
+		if p := r.broken(ctx, from, over && r.wait(from, to) > 0); p != nil && (r.got[from] || p.Kind == traffic.KindStopped) {
 			return p
 		}
 	}
@@ -325,22 +407,25 @@ func (r *run) refused(ctx context.Context, node, about string) *traffic.Problem 
 	return r.diagnose(ctx, node, calls)
 }
 
-// broken is the problem that a part has with itself, or nil. An error in the log of a function ends its run. An app goes on after most of
-// them, so there it counts only when the time is over.
+// broken is the problem that a part has with itself, or nil. An error with a name in the log of a function ends its run. An app goes on after
+// most of them, and so did a function that answered the test, so there it counts only when the time is over.
 func (r *run) broken(ctx context.Context, node string, over bool) *traffic.Problem {
 	p := r.diagnose(ctx, node, r.callsOf(node, ""))
 	if p == nil || p.Kind == traffic.KindStopped || over {
 		return p
 	}
-	if _, wrote := traffic.ErrorLine(p.Log); wrote && r.in.function(node) {
+	if r.in.function(node) && node != r.entry && traffic.Broke(p.Log) {
 		return p
 	}
 	return nil
 }
 
 func (r *run) diagnose(ctx context.Context, node string, calls []traffic.Call) *traffic.Problem {
-	stop := r.in.Evidence.Stopped(ctx, node)
-	return traffic.Diagnose(traffic.Facts{Node: node, Name: r.in.name, Stop: stop, Calls: calls, Log: r.lastWords(ctx, node, stop, r.logOf(ctx, node)), At: time.Now().UTC()})
+	stop, log := r.in.Evidence.Stopped(ctx, node), r.logOf(ctx, node)
+	if stop == nil {
+		log, _ = r.news(node, log)
+	}
+	return traffic.Diagnose(traffic.Facts{Node: node, Name: r.in.name, Stop: stop, Calls: calls, Log: r.lastWords(ctx, node, stop, log), At: time.Now().UTC()})
 }
 
 // lastWords is the log of a part. One that had stopped before the test wrote nothing since then, and what it wrote before it ended counts.
@@ -355,8 +440,7 @@ func (r *run) lastWords(ctx context.Context, node string, stop *traffic.Stop, lo
 // watched reports whether it shows here that a part got to work on what from has for it.
 func (r *run) watched(from, to string) bool {
 	if r.in.container(to) {
-		_, holds := passes[r.in.Types[from]]
-		return holds && r.covers(to)
+		return r.in.asked(from) && r.covers(to)
 	}
 	return r.in.Evidence != nil && r.in.starts(from, to)
 }
@@ -369,7 +453,7 @@ func (r *run) wait(from, to string) time.Duration {
 	calls := in.linked(from) && r.covers(from) && in.alive(to) && !in.container(to)
 	counts := (counted || reads) && (in.linked(from) || passes[in.Types[from]])
 	switch {
-	case r.deadEnd(from) != "" || in.idle(to) || !calls && !counts && !r.watched(from, to):
+	case r.deadEnd(from) != "" || in.idle(to) || !in.drawn(from, to) || in.unwired(from, to) != "" || !calls && !counts && !r.watched(from, to):
 		return 0
 	case in.Evidence == nil:
 		return in.Settle
@@ -380,16 +464,9 @@ func (r *run) wait(from, to string) time.Duration {
 }
 
 // nothing says what it means that a hop showed nothing in the time it had.
-func (r *run) nothing(ctx context.Context, from, to string, waited time.Duration) finding {
-	in, name := r.in, r.in.name
+func (r *run) nothing(ctx context.Context, from, to string, w patience) finding {
+	in, name, waited := r.in, r.in.name, seconds(w.waited)
 	unseen := func(reason string) finding { return finding{status: CantTestLocally, reason: reason} }
-	failed := func(node string, kind traffic.Kind, reason, says string) finding {
-		p := &traffic.Problem{NodeID: node, Kind: kind, Says: says, At: time.Now().UTC()}
-		if in.linked(node) {
-			p.Log = traffic.Tail(r.logOf(ctx, node))
-		}
-		return finding{status: Failed, reason: reason, problem: p}
-	}
 	was, counted := r.before[to]
 	last := was
 	if counted {
@@ -397,33 +474,23 @@ func (r *run) nothing(ctx context.Context, from, to string, waited time.Duration
 			last = n
 		}
 	}
-	switch root := r.deadEnd(from); {
-	case root != "":
-		return unseen("The test does not get this far here: nothing comes out of " + root + ".")
+	switch why, missing := r.deadEnd(from), in.unwired(from, to); {
+	case why != "":
+		return unseen("The test does not get this far here: " + why + ".")
 	case in.idle(to):
 		return unseen("The code of " + name(to) + " runs in a container here, and nothing starts it there. It is started where it can run as a function: on a Floci server of your own that has access to Docker.")
-	case r.watched(from, to):
-		return r.notTaken(ctx, from, to, waited, unseen, failed)
-	case in.linked(from) && r.covers(from) && in.alive(to) && !in.container(to):
-		if !r.got[from] && !(in.function(from) && len(r.callsOf(from, ""))+len(r.logOf(ctx, from)) > 0) {
-			return unseen("Nothing here shows that " + name(from) + " got the test, so its call to " + name(to) + " is not missed.")
-		}
-		says := fmt.Sprintf("%s ran and made no call to %s in %s. If this test should cause one, look at %s.", name(from), name(to), waited, name(from))
-		c := r.elsewhere(from)
-		if c != nil && !counted {
-			return unseen(fmt.Sprintf("%s made the call %s about %s, and nothing here shows whether that is %s.", name(from), c.Operation, cmp.Or(c.Resource, "something"), name(to)))
-		}
-		wrote := lastLine(r.logOf(ctx, from))
-		if wrote != "" { // it often says why, so it comes first
-			says = fmt.Sprintf("%s wrote \"%s\" and made no call to %s in %s.", name(from), wrote, name(to), waited)
-		}
-		if c != nil {
-			wrote = ""
-			says = fmt.Sprintf("%s made the call %s about %s, and none to %s in %s.", name(from), c.Operation, cmp.Or(c.Resource, "something else"), name(to), waited)
-		}
-		f := failed(from, traffic.KindNoCall, says, says)
-		f.problem.Detail = wrote
+	case !in.drawn(from, to):
+		f := unseen("The drawing has no arrow from " + name(from) + " to " + name(to) + ", so nothing is missed there.")
+		f.ends = "no arrow leads to " + name(to)
 		return f
+	case missing != "":
+		f := unseen("Nothing here passes messages on from " + name(from) + " to " + name(to) + ". That takes " + missing + ".")
+		f.why, f.ends = f.reason, "nothing passes messages on to "+name(to)
+		return f
+	case r.watched(from, to):
+		return r.notTaken(ctx, from, to, waited)
+	case in.linked(from) && r.covers(from) && in.alive(to) && !in.container(to):
+		return r.noCall(ctx, from, to, w, counted)
 	case !counted || !in.linked(from) && !passes[in.Types[from]]:
 		return unseen(in.cantTest(from, to))
 	}
@@ -433,14 +500,67 @@ func (r *run) nothing(ctx context.Context, from, to string, waited time.Duration
 		return unseen(fmt.Sprintf("%s holds %d after %s. %s takes its messages as they arrive, so that does not say whether the %s reached it.", name(to), last, waited, name(r.takers(to)[0]), r.what()))
 	case in.function(from) && from != r.entry: // its first start can take longer than anyone waits here
 		return unseen(fmt.Sprintf("%s still holds %d after %s. %s runs as a function, and the first start of one can take longer than that.", name(to), last, waited, name(from)))
-	case !in.linked(from) && !r.got[from], in.linked(from) && !r.got[from] && !r.today:
+	case !r.got[from]:
 		return unseen(fmt.Sprintf("%s still holds %d after %s, and nothing here shows that %s got the test.", name(to), last, waited, name(from)))
-	case !in.linked(from):
-		says := fmt.Sprintf("%s took the message, and nothing came to %s in %s. Look at what %s passes on to it.", name(from), name(to), waited, name(from))
-		return failed(from, traffic.KindNoCall, says, says)
+	case in.linked(from): // a count shows neither that something was read nor that something was replaced
+		return unseen(fmt.Sprintf("%s still holds %d after %s, and the calls of %s cannot be seen here. It may have read or replaced something there.", name(to), last, waited, name(from)))
 	}
-	return failed(from, traffic.KindNoCall, fmt.Sprintf("%s still holds %d after %s, so the %s left no trace there.", name(to), last, waited, r.what()),
-		fmt.Sprintf("%s ran, and nothing came to %s in %s. If this test should put something there, look at %s.", name(from), name(to), waited, name(from)))
+	says := fmt.Sprintf("%s took the message, and nothing came to %s in %s. Look at what %s passes on to it.", name(from), name(to), waited, name(from))
+	return r.silent(ctx, from, traffic.KindNoCall, says)
+}
+
+// silent is a failure of which nobody knows more than that nothing was seen.
+func (r *run) silent(ctx context.Context, node string, kind traffic.Kind, says string) finding {
+	p := &traffic.Problem{NodeID: node, Kind: kind, Says: says, At: time.Now().UTC()}
+	if r.in.linked(node) {
+		p.Log = traffic.Tail(r.logOf(ctx, node))
+	}
+	return finding{status: Failed, reason: says, problem: p, silent: true}
+}
+
+// noCall says what it means that linked code, whose calls are seen, made none to the next part.
+func (r *run) noCall(ctx context.Context, from, to string, w patience, counted bool) finding {
+	a, b, waited := r.in.name(from), r.in.name(to), seconds(w.waited)
+	log := r.logOf(ctx, from)
+	if !r.got[from] && !(r.in.function(from) && len(r.callsOf(from, ""))+len(log) > 0) {
+		return finding{status: CantTestLocally, reason: "Nothing here shows that " + a + " got the test, so its call to " + b + " is not missed."}
+	}
+	if from == r.entry && r.reads() {
+		rest := "made no call to " + b + ", so it may have answered from memory."
+		return finding{status: CantTestLocally, reason: a + " " + rest, why: "It " + rest, ends: a + " made no call to " + b}
+	}
+	c := r.elsewhere(from)
+	if c != nil && !counted {
+		return finding{status: CantTestLocally, reason: fmt.Sprintf("%s made the call %s about %s, and nothing here shows whether that is %s.", a, c.Operation, cmp.Or(c.Resource, "something"), b)}
+	}
+	fresh, _ := r.news(from, log)
+	wrote := lastLine(fresh)
+	says := fmt.Sprintf("%s ran and made no call to %s in %s. If this test should cause one, look at %s.", a, b, waited, a)
+	switch {
+	case c != nil:
+		wrote = ""
+		says = fmt.Sprintf("%s made the call %s about %s, and none to %s in %s.", a, c.Operation, cmp.Or(c.Resource, "something else"), b, waited)
+	case w.alike > 0 && wrote != "":
+		says = fmt.Sprintf("%s was started %d times, wrote \"%s\" each time and made no call to %s.", a, w.alike, wrote, b)
+	case wrote != "": // it often says why, so it comes first
+		says = fmt.Sprintf("%s wrote \"%s\" and made no call to %s in %s.", a, wrote, b, waited)
+	}
+	f := r.silent(ctx, from, traffic.KindNoCall, says)
+	f.problem.Detail = wrote
+	return f
+}
+
+// reads reports whether the test was a request that only asks for something, and got it.
+func (r *run) reads() bool {
+	m := r.in.Request.Method
+	return !r.in.Message && (m == "GET" || m == "HEAD") && r.status > 0 && r.status < 400
+}
+
+func seconds(d time.Duration) string {
+	if d%time.Second != 0 {
+		return d.String()
+	}
+	return fmt.Sprintf("%ds", d/time.Second)
 }
 
 // lastLine is the last line of a log with something in it, short enough for a sentence.
@@ -457,16 +577,18 @@ func lastLine(log []string) string {
 }
 
 // notTaken says what it means that linked code showed no sign of having got what from has for it.
-func (r *run) notTaken(ctx context.Context, from, to string, waited time.Duration, unseen func(string) finding, failed func(string, traffic.Kind, string, string) finding) finding {
+func (r *run) notTaken(ctx context.Context, from, to, waited string) finding {
 	a, b := r.in.name(from), r.in.name(to)
+	unseen := func(reason string) finding { return finding{status: CantTestLocally, reason: reason} }
 	if was, ok := r.before[from]; ok && r.in.Types[from] == "aws_sqs_queue" {
 		n, err := r.in.Counter.Count(ctx, r.in.Targets[from])
 		switch {
 		case err != nil:
 			return unseen(r.in.cantTest(from, to))
 		case n > was:
-			says := fmt.Sprintf("%s did not take the message that lies in %s, in %s.", b, a, waited)
-			return failed(to, traffic.KindNotTaken, says, says)
+			f := r.silent(ctx, to, traffic.KindNotTaken, fmt.Sprintf("%s did not take the message that lies in %s, in %s.", b, a, waited))
+			f.lies = true
+			return f
 		}
 		return unseen(fmt.Sprintf("No message lies in %s any more, and nothing here shows that %s took it.", a, b))
 	}
@@ -480,7 +602,7 @@ func (r *run) notTaken(ctx context.Context, from, to string, waited time.Duratio
 	if r.in.container(to) {
 		says = fmt.Sprintf("%s did not take the message that %s got, in %s.", b, a, waited)
 	}
-	return failed(to, traffic.KindNotTaken, says, says)
+	return r.silent(ctx, to, traffic.KindNotTaken, says)
 }
 
 // judge says what the answer of the entry means, with the problem when it means one.
@@ -529,9 +651,10 @@ func (r *run) judge(ctx context.Context, a Answer) (Entry, *traffic.Problem) {
 			e.Reason = strings.TrimSuffix(e.Reason, ".") + ": " + a.Said
 		}
 	}
-	p := traffic.Diagnose(r.factsOfEntry(ctx, a))
+	facts := r.factsOfEntry(ctx, a)
+	p := traffic.Diagnose(facts)
 	if p == nil || a.Wrong != "" && p.Kind == traffic.KindError {
-		p = &traffic.Problem{NodeID: r.entry, Kind: traffic.KindError, Says: e.Reason, Log: a.Log, At: time.Now().UTC()}
+		p = &traffic.Problem{NodeID: r.entry, Kind: traffic.KindError, Says: e.Reason, Log: traffic.Tail(facts.Log), At: time.Now().UTC()}
 	}
 	return e, p
 }

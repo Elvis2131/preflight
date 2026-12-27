@@ -31,11 +31,21 @@ func (r *run) finish() {
 		}
 	}
 	entry := r.in.name(r.entry)
+	others := func(says string) string {
+		if r.others && (r.last >= 0 || r.res.Entry.Status == Passed && r.at < lastPart) {
+			return withOthers(says)
+		}
+		return says
+	}
 	switch c := r.res.Culprit; {
 	case c != nil:
-		r.close(traffic.OutcomeStopped, stoppedSays(r.in.name(c.NodeID), c.Says))
+		r.close(traffic.OutcomeStopped, others(stoppedSays(r.in.name(c.NodeID), c.Says)))
+	case r.unsure != "":
+		r.close(traffic.OutcomeUnclear, r.unsure)
 	case r.late != "":
 		r.close(traffic.OutcomeUnclear, fmt.Sprintf("The test ran out of time after %s, before %s showed anything.", r.in.Limit, r.late))
+	case r.last < 0 && r.at < lastPart && r.why != "":
+		r.close(traffic.OutcomeUnclear, r.res.Entry.Reason+" "+r.why)
 	case r.last < 0 && r.at < lastPart:
 		r.close(traffic.OutcomeUnclear, strings.TrimSuffix(r.res.Entry.Reason, ".")+", and what comes after it cannot be seen here.")
 	case r.last < 0:
@@ -45,7 +55,7 @@ func (r *run) finish() {
 		if r.group[r.last]+1 < lastPart {
 			works = "It works as far as can be seen here: "
 		}
-		r.close(traffic.OutcomePassed, works+"the test reached "+r.in.name(h.To)+after(h.MeasuredMs, unseen, len(r.res.Hops)))
+		r.close(traffic.OutcomePassed, others(works+"the test reached "+r.in.name(h.To)+after(h.MeasuredMs, unseen, len(r.res.Hops))))
 	}
 }
 

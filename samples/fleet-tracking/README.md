@@ -44,7 +44,7 @@ a vehicle of their own, `TEST-1`.
 |---|---|---|
 | A vehicle reports where it is | One position, to the topic of the vehicle | The position writer stores it in the table |
 | Harsh driving is found in the stream | Three positions: 50 km/h, 12 km/h, parked | Trips finds the braking and tells the event bus. The alert handler stores it and tells people |
-| A dispatcher opens the live map | `GET /trips` | The fleet services read the trips from the table. They ask again only after two seconds, so a second test right away reads nothing |
+| A dispatcher opens the live map | `GET /trips` | The fleet services read the trips from the table. They ask again only after two seconds. A second test right away makes no call to the table, and Preflight then says that the answer may have come from memory |
 | The live map moves | One position, into the stream | The fleet services read it. They do not use the cache, so the last step cannot be seen |
 | A command goes out through the vehicle gateway | `POST /vehicles/TEST-1/commands` | The command goes over the queue to the command sender, which publishes it. **Test the first path before this one**: the fleet services take no command for a vehicle they have never heard of |
 

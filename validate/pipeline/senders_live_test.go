@@ -173,8 +173,9 @@ func TestSend_Live(t *testing.T) {
 
 	// The whole way in: a path from IoT Core to the stream.
 	live := &LiveEnv{Endpoint: endpoint, Region: "us-east-1", Outputs: map[string]string{"kinesis_stream_telemetry_name": "telemetry"},
-		Doc:    core.CanvasDocument{Nodes: []core.CanvasNode{{ID: "iot", Label: "Vehicle gateway"}, {ID: "stream", Label: "Telemetry stream"}}},
-		Bundle: generate.Bundle{Addresses: map[string]string{"iot": "aws_iot_topic_rule.gateway", "stream": "aws_kinesis_stream.telemetry"}}}
+		Doc: core.CanvasDocument{Nodes: []core.CanvasNode{{ID: "iot", Label: "Vehicle gateway"}, {ID: "stream", Label: "Telemetry stream"}},
+			Edges: []core.CanvasEdge{{ID: "e", Type: core.EdgeTypeRoutesTo, From: "iot", To: "stream"}}},
+		Bundle: generate.Bundle{Files: gatewayRule, Addresses: map[string]string{"iot": "aws_iot_topic_rule.gateway", "stream": "aws_kinesis_stream.telemetry"}}}
 	env := &quiet{}
 	out, err := runJourneys(ctx, live, env, nil, JourneysRequest{Journeys: []JourneyRun{{ID: "position", Path: []string{"internet", "iot", "stream"},
 		Request: journeyrun.Request{Topic: "fleet/V-001/telemetry", Messages: []string{`{"at":{{now_ms}}}`}}}}})

@@ -56,8 +56,7 @@ type Facts struct {
 func Diagnose(f Facts) *Problem {
 	name := f.Name(f.Node)
 	f.Log = rows(f.Log)
-	at, line, _ := errorIn(f.Log)
-	wrote := line != ""
+	at, line, how := errorIn(f.Log)
 	p := func(node string, kind Kind, says, detail string) *Problem {
 		out := &Problem{NodeID: node, Kind: kind, Says: says, Detail: detail, Log: around(f.Log, at), At: f.At}
 		if node != f.Node {
@@ -100,7 +99,7 @@ func Diagnose(f Facts) *Problem {
 		return p(f.Node, KindError, with(fmt.Sprintf("%s answered %d", name, f.Status), line), line)
 	case f.Status >= 400:
 		return p(f.Node, KindRefused, with(fmt.Sprintf("%s answered %d, so it did not accept the request", name, f.Status), f.Said), cmp.Or(f.Said, line))
-	case wrote && f.Status == 0:
+	case how >= ended && f.Status == 0: // a line that is merely marked as an error is no failure: many programs log what they deal with
 		return p(f.Node, KindError, with(name+" failed", line), line)
 	}
 	return nil
@@ -226,6 +225,12 @@ var (
 func ErrorLine(log []string) (string, bool) {
 	_, line, _ := errorIn(rows(log))
 	return line, line != ""
+}
+
+// Broke reports whether a log says that code failed: with an error that has a name, or in the words of the runtime of a function.
+func Broke(log []string) bool {
+	_, _, how := errorIn(rows(log))
+	return how >= ended
 }
 
 // errorIn is ErrorLine with the place of the line, or -1, and with what kind of line it is.

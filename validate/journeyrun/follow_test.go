@@ -15,19 +15,23 @@ import (
 	"preflight/validate/traffic"
 )
 
-// world is a local environment in which everything happens at a time after the test was sent.
+// world is a local environment in which everything happens at a time after the test was sent, or before it when that is below zero.
 type world struct {
 	covered map[string]bool
 	calls   []traffic.Call // Ms is when each is made, in milliseconds after the test was sent
 	log     map[string][]line
+	anew    map[string]bool // each line of its log is of a new start
 	stops   map[string]time.Duration
 	counts  map[string][]time.Duration // what is added to a target, by its identifier
 	there   map[string]int             // what it held before
+	blind   map[string]bool            // targets that cannot be counted
 	answer  journeyrun.Answer
 	err     error // of the request to a container
 	onSend  func()
+	lead    time.Duration // that passes before a request leaves
 
-	sent   time.Time
+	sent   time.Time // when the test leaves
+	left   bool
 	asked  int // how often something was sent
 	states []traffic.TestState
 }
@@ -39,13 +43,21 @@ type line struct {
 
 func (w *world) now() time.Duration {
 	if w.sent.IsZero() {
-		return -1
+		w.sent = time.Now().Add(w.lead)
+	}
+	if !w.left {
+		return min(time.Since(w.sent), -1)
 	}
 	return time.Since(w.sent)
 }
 
 func (w *world) went() {
-	w.sent = time.Now()
+	w.now()
+	if w.lead > 0 {
+		time.Sleep(w.lead)
+		w.answer.Left = time.Now()
+	}
+	w.left = true
 	w.asked++
 	if w.onSend != nil {
 		w.onSend()
@@ -62,10 +74,14 @@ func (w *world) Do(context.Context, string, int, string, string, string) journey
 	if w.err != nil {
 		w.answer.NoAnswer = w.err.Error()
 	}
+	time.Sleep(time.Duration(w.answer.Ms) * time.Millisecond)
 	return w.answer
 }
 
 func (w *world) Count(_ context.Context, t journeyrun.Target) (int, error) {
+	if w.blind[t.Identifier] {
+		return 0, errors.New("no answer")
+	}
 	n := w.there[t.Identifier]
 	for _, at := range w.counts[t.Identifier] {
 		if at <= w.now() {
@@ -80,7 +96,7 @@ func (w *world) Covers(node string) bool { return w.covered[node] }
 func (w *world) CallsSince(t time.Time) []traffic.Call {
 	var out []traffic.Call
 	for _, c := range w.calls {
-		if after := time.Duration(c.Ms) * time.Millisecond; after <= w.now() {
+		if after := time.Duration(c.Ms) * time.Millisecond; after <= w.now() && !w.sent.Add(after).Before(t) {
 			c.At, c.Ms = w.sent.Add(after), 0
 			out = append(out, c)
 		}
@@ -98,6 +114,14 @@ func (w *world) LogSince(_ context.Context, node string, t time.Time) ([]string,
 	return out, nil
 }
 
+func (w *world) Starts(ctx context.Context, node string, t time.Time) ([]string, error) {
+	out, err := w.LogSince(ctx, node, t)
+	if !w.anew[node] && len(out) > 1 {
+		out = out[len(out)-1:]
+	}
+	return out, err
+}
+
 func (w *world) Stopped(_ context.Context, node string) *traffic.Stop {
 	if after, ok := w.stops[node]; ok && after <= w.now() {
 		return &traffic.Stop{ExitCode: 1, At: w.sent.Add(after)}
@@ -111,10 +135,10 @@ func (w *world) input(id string, path ...string) journeyrun.Input {
 	return journeyrun.Input{Journey: journeyrun.Journey{ID: id, Path: path}, Coverage: cov, Prober: w, Sender: w, Counter: w, Evidence: w,
 		Labels: map[string]string{"iot": "Vehicle gateway", "stream": "Telemetry stream", "writer": "Position writer", "positions": "Positions",
 			"dns": "Orders DNS", "lb": "Load balancer", "api": "Orders API", "orders": "Orders table", "queue": "Orders queue", "worker": "Worker",
-			"bus": "Fleet events", "geo": "Geofences", "topic": "Alerts", "cache": "Live cache", "failed": "Failed alerts"},
+			"bus": "Fleet events", "uploads": "Uploads", "geo": "Geofences", "topic": "Alerts", "cache": "Live cache", "failed": "Failed alerts"},
 		Types: map[string]string{"iot": "aws_iot_topic_rule", "stream": "aws_kinesis_stream", "writer": "aws_lambda_function", "positions": "aws_dynamodb_table",
 			"dns": "aws_route53_record", "lb": "aws_lb", "api": "aws_ecs_service", "orders": "aws_dynamodb_table", "queue": "aws_sqs_queue", "worker": "aws_ecs_service",
-			"bus": "aws_cloudwatch_event_bus", "topic": "aws_sns_topic", "cache": "aws_elasticache_replication_group", "failed": "aws_sqs_queue"},
+			"bus": "aws_cloudwatch_event_bus", "uploads": "aws_s3_bucket", "topic": "aws_sns_topic", "cache": "aws_elasticache_replication_group", "failed": "aws_sqs_queue"},
 		Targets: map[string]journeyrun.Target{"stream": {Type: "aws_kinesis_stream", Identifier: "telemetry"}, "positions": {Type: "aws_dynamodb_table", Identifier: "positions"},
 			"orders": {Type: "aws_dynamodb_table", Identifier: "orders"}, "queue": {Type: "aws_sqs_queue", Identifier: "queue"}, "failed": {Type: "aws_sqs_queue", Identifier: "failed"}},
 	}
@@ -125,7 +149,7 @@ func (w *world) fleet() journeyrun.Input {
 	in := w.input("position", "internet", "iot", "stream", "writer", "positions")
 	in.Entry, in.Message = "iot", true
 	in.Request = journeyrun.Request{Topic: "fleet/V-001/telemetry", Messages: []string{"{}"}}
-	in.Functions = map[string][]string{"writer": {"stream"}}
+	in.Functions, in.Wired = map[string][]string{"writer": {"stream"}}, map[string][]string{"iot": {"stream"}}
 	w.answer = journeyrun.Answer{Status: 200, Ms: 4, Taken: 1}
 	return in
 }
@@ -244,7 +268,6 @@ func check(t *testing.T, res journeyrun.Result, took time.Duration, w want) {
 }
 
 func TestRun_FollowsAPositionThroughTheFleet(t *testing.T) {
-	const ms = time.Millisecond
 	arrives := map[string][]time.Duration{"telemetry": {20 * ms}}
 	keyError := []line{{2000 * ms, "[ERROR] KeyError: 'lat'"}, {2000 * ms, "Traceback (most recent call last):"}, {2001 * ms, `  File "/var/task/app.py", line 27, in handler`}}
 	var again []line
@@ -276,13 +299,13 @@ func TestRun_FollowsAPositionThroughTheFleet(t *testing.T) {
 			want{hops: "passed passed failed !failed", outcome: traffic.OutcomeStopped, culprit: "writer not_taken", within: 46 * time.Second,
 				says: "Stopped at Position writer, which showed no sign of a start in 45s after Telemetry stream got the message: it made no call and wrote nothing to its log."}},
 		"the function runs and writes nothing": {world{counts: arrives, covered: map[string]bool{"writer": true}, log: map[string][]line{"writer": {{3000 * ms, "batch done, 0 stored"}}}},
-			want{hops: "passed passed passed failed", outcome: traffic.OutcomeStopped, culprit: "writer no_call", log: "0 stored", detail: "batch done, 0 stored", within: 14 * time.Second,
-				says:    "Stopped at Position writer, which wrote \"batch done, 0 stored\" and made no call to Positions in 10s.",
+			want{hops: "passed passed passed failed", outcome: traffic.OutcomeStopped, culprit: "writer no_call", log: "0 stored", detail: "batch done, 0 stored", within: 34 * time.Second,
+				says:    "Stopped at Position writer, which wrote \"batch done, 0 stored\" and made no call to Positions in 30s.",
 				reasons: []string{"Position writer ran: it wrote to its log."}}},
-		"the function ends at its start, again and again": {world{counts: arrives, covered: map[string]bool{"writer": true}, log: map[string][]line{"writer": again}},
-			want{hops: "passed passed passed failed", outcome: traffic.OutcomeStopped, culprit: "writer no_call", log: "Missing in the environment: POSITIONS_TABLE (4 times)", within: 6 * time.Second,
+		"the function ends at its start, again and again": {world{counts: arrives, covered: map[string]bool{"writer": true}, log: map[string][]line{"writer": again}, anew: map[string]bool{"writer": true}},
+			want{hops: "passed passed passed failed", outcome: traffic.OutcomeStopped, culprit: "writer no_call", log: "Missing in the environment: POSITIONS_TABLE (3 times)", within: 4 * time.Second,
 				detail: "Missing in the environment: POSITIONS_TABLE",
-				says:   "Stopped at Position writer, which wrote \"Missing in the environment: POSITIONS_TABLE\" and made no call to Positions in 2s."}},
+				says:   "Stopped at Position writer, which was started 3 times, wrote \"Missing in the environment: POSITIONS_TABLE\" each time and made no call to Positions."}},
 		"a line for each record is not a new start": {world{counts: arrives, covered: map[string]bool{"writer": true},
 			log:   map[string][]line{"writer": {{3000 * ms, "a record"}, {3300 * ms, "a record"}, {3600 * ms, "a record"}, {3900 * ms, "a record"}}},
 			calls: []traffic.Call{went(9000, "writer", "positions", "PutItem", 1)}},
@@ -294,10 +317,13 @@ func TestRun_FollowsAPositionThroughTheFleet(t *testing.T) {
 		"the stream gets nothing": {world{covered: map[string]bool{"writer": true}},
 			want{hops: "passed failed !failed !failed", outcome: traffic.OutcomeStopped, culprit: "iot no_call", within: 6 * time.Second,
 				says: "Stopped at Vehicle gateway, which took the message, and nothing came to Telemetry stream in 5s. Look at what Vehicle gateway passes on to it."}},
-		"the stream cannot be counted, and what comes after it is seen": {world{covered: map[string]bool{"writer": true}, log: map[string][]line{"writer": {{3100 * ms, "batch done"}}},
+		"the stream cannot be counted, and what comes after it is seen": {world{blind: map[string]bool{"telemetry": true}, covered: map[string]bool{"writer": true}, log: map[string][]line{"writer": {{3100 * ms, "batch done"}}},
 			calls: []traffic.Call{went(3000, "writer", "positions", "PutItem", 1)}},
 			want{hops: "passed passed passed passed", outcome: traffic.OutcomePassed, says: "It works: the test reached Positions in 3000 ms on this computer.",
 				reasons: []string{"It was gone from Telemetry stream before it could be counted. Position writer ran: it made the call PutItem."}}},
+		"the function is at work on something else, and the stream gets nothing": {world{covered: map[string]bool{"writer": true}, calls: []traffic.Call{went(3000, "writer", "positions", "PutItem", 1)}},
+			want{hops: "passed unseen passed passed", outcome: traffic.OutcomePassed, says: "It works: the test reached Positions in 3000 ms on this computer. 1 of 4 arrows cannot be seen here.",
+				reasons: []string{"Nothing here shows this step itself, but what comes after it was seen."}}},
 		"nothing is known of the function but its table": {world{counts: map[string][]time.Duration{"telemetry": {20 * ms}, "positions": {9 * time.Second}}},
 			want{hops: "passed passed unseen passed", outcome: traffic.OutcomePassed, within: 10 * time.Second,
 				says:    "It works: the test reached Positions in 9000 ms on this computer. 1 of 4 arrows cannot be seen here.",
@@ -343,7 +369,6 @@ func TestRun_AMessageThatIsRefusedStopsAtTheFirstStep(t *testing.T) {
 }
 
 func TestRun_FollowsAnOrder(t *testing.T) {
-	const ms = time.Millisecond
 	trace := []line{{30 * ms, "Traceback (most recent call last):"}, {30 * ms, `  File "/app/app.py", line 12, in do_POST`}, {30 * ms, "TypeError: unsupported operand type(s) for +: 'int' and 'str'"}}
 	wrote := went(35, "api", "orders", "PutItem", 1)
 	for name, c := range map[string]struct {
@@ -391,7 +416,7 @@ func TestRun_FollowsAnOrder(t *testing.T) {
 				says: "Stopped at Orders API, which ran and made no call to Orders table in 5s. If this test should cause one, look at Orders API."}},
 		"it wrote to something that nobody knows, and the table grew": {world{counts: map[string][]time.Duration{"orders": {20 * ms}}, calls: []traffic.Call{went(20, "api", "", "PutItem", 1)}}, 201, "", nil,
 			want{hops: "unseen unseen unseen passed", outcome: traffic.OutcomePassed, reasons: []string{"Orders table now holds 1 (was 0) after the request."},
-				says: "It works: the test reached Orders table in 200 ms on this computer. 3 of 4 arrows cannot be seen here."}},
+				says: "It works: the test reached Orders table in 40 ms on this computer. 3 of 4 arrows cannot be seen here."}},
 		"it writes to another table": {world{calls: []traffic.Call{{Ms: 20, From: "api", Operation: "PutItem", Resource: "orders-old", Items: 1, Status: 200}}}, 201, "", nil,
 			want{hops: "unseen unseen unseen failed", outcome: traffic.OutcomeStopped, culprit: "api no_call",
 				says: "Stopped at Orders API, which made the call PutItem about orders-old, and none to Orders table in 5s."}},
@@ -425,12 +450,17 @@ func TestRun_AFunctionThatIsCalledItself(t *testing.T) {
 				says: "Stopped at Orders API, which made the call PutItem, and Orders table refused it: ValidationException: no key"}},
 		"its answer is not one": {journeyrun.Answer{Status: 200, Wrong: "gave an answer without a statusCode"}, nil,
 			want{hops: "unseen unseen unseen !failed", outcome: traffic.OutcomeStopped, culprit: "api error", says: "Stopped at Orders API, which gave an answer without a statusCode."}},
+		"it answers, and says what it dealt with": {journeyrun.Answer{Status: 201}, []traffic.Call{went(2500, "api", "orders", "PutItem", 1)},
+			want{hops: "unseen unseen unseen passed", outcome: traffic.OutcomePassed, says: "It works: the test reached Orders table in 2500 ms on this computer. 3 of 4 arrows cannot be seen here."}},
 		"it writes nothing": {journeyrun.Answer{Status: 200}, nil,
 			want{hops: "unseen unseen unseen failed", outcome: traffic.OutcomeStopped, culprit: "api no_call", within: 6 * time.Second, // its run is over, so nobody waits 45 seconds
 				says: "Stopped at Orders API, which ran and made no call to Orders table in 5s. If this test should cause one, look at Orders API."}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := &world{covered: map[string]bool{"api": true}, calls: c.calls}
+			if strings.Contains(name, "dealt with") {
+				w.log = map[string][]line{"api": {{20 * time.Millisecond, "KeyError: 'coupon'"}}}
+			}
 			in := w.orders()
 			in.Apps, in.Functions, w.answer = nil, map[string][]string{"api": nil}, c.answer
 			res, took := play(t, w, in)
@@ -441,7 +471,6 @@ func TestRun_AFunctionThatIsCalledItself(t *testing.T) {
 
 // A queue that somebody empties, a consumer that polls, and one that does not.
 func TestRun_FollowsAMessageThroughAQueue(t *testing.T) {
-	const ms = time.Millisecond
 	for name, c := range map[string]struct {
 		w        world
 		function bool // the worker runs as a function
@@ -457,6 +486,12 @@ func TestRun_FollowsAMessageThroughAQueue(t *testing.T) {
 		"nobody takes it": {world{counts: map[string][]time.Duration{"queue": {50 * ms}}, calls: []traffic.Call{went(50, "api", "queue", "SendMessage", 1)}}, true, true,
 			want{hops: "passed passed failed !failed", outcome: traffic.OutcomeStopped, culprit: "worker not_taken", within: 46 * time.Second,
 				says: "Stopped at Worker, which did not take the message that lies in Orders queue, in 45s."}},
+		"a consumer that writes something by itself before it takes it": {world{calls: []traffic.Call{went(50, "api", "queue", "SendMessage", 1), went(100, "worker", "orders", "PutItem", 1), reads(went(9000, "worker", "queue", "ReceiveMessage", 1))}}, false, true,
+			want{hops: "passed passed passed passed", outcome: traffic.OutcomePassed, says: "It works: the test reached Orders table in 100 ms on this computer.",
+				reasons: []string{"Worker took 1 message from Orders queue (ReceiveMessage)."}}},
+		"a consumer that writes something by itself and never takes it": {world{counts: map[string][]time.Duration{"queue": {50 * ms}}, calls: []traffic.Call{went(50, "api", "queue", "SendMessage", 1), went(100, "worker", "orders", "PutItem", 1)}}, false, true,
+			want{hops: "passed passed failed !failed", outcome: traffic.OutcomeStopped, culprit: "worker not_taken", within: 46 * time.Second,
+				says: "Stopped at Worker, which did not take the message that lies in Orders queue, in 45s."}},
 		"it is gone and nobody was seen": {world{calls: []traffic.Call{went(50, "api", "queue", "SendMessage", 1)}}, true, true,
 			want{hops: "passed passed unseen unseen", outcome: traffic.OutcomePassed,
 				says:    "It works as far as can be seen here: the test reached Orders queue in 50 ms on this computer. 2 of 4 arrows cannot be seen here.",
@@ -470,7 +505,7 @@ func TestRun_FollowsAMessageThroughAQueue(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c.w.covered = map[string]bool{"worker": true, "api": c.api}
 			in := c.w.input("order", "internet", "api", "queue", "worker", "orders")
-			in.Entry, in.Request, c.w.answer = "api", journeyrun.Request{Method: "GET", Path: "/"}, journeyrun.Answer{Status: 202}
+			in.Entry, in.Request, c.w.answer = "api", journeyrun.Request{Method: "POST", Path: "/"}, journeyrun.Answer{Status: 202}
 			in.Apps = map[string]string{"api": "c-api", "worker": "c-worker"}
 			if c.function {
 				in.Functions = map[string][]string{"worker": {"queue"}}
