@@ -38,6 +38,7 @@ import (
 	"preflight/applyerr"
 	"preflight/core"
 	"preflight/generate"
+	awsprovider "preflight/providers/aws"
 )
 
 func (s *Store) migrateLocalRuns() error {
@@ -226,6 +227,14 @@ func GateLocalDesign(doc core.CanvasDocument) ([]CheckProblem, generate.Bundle, 
 		return out, generate.Bundle{}, nil
 	}
 	if len(bundle.Addresses) == 0 {
+		for _, u := range bundle.Unsupported { // what the person can change in the drawing, when there is something
+			if u.Reason != generate.NotWritten && !awsprovider.NotInLocalAWS(u.ServiceID) {
+				out = append(out, CheckProblem{NodeID: u.NodeID, Text: capital(u.Reason)})
+			}
+		}
+		if len(out) > 0 {
+			return out, generate.Bundle{}, nil
+		}
 		return []CheckProblem{{Text: "Preflight cannot build any of these services locally yet. Add one that it can, for example an SQS queue or a DynamoDB table"}}, generate.Bundle{}, nil
 	}
 	return nil, bundle, nil
@@ -391,11 +400,14 @@ func (s *Store) SubmitLocal(ctx context.Context, sessionID string, in LocalSubmi
 		return newAPIError(http.StatusUnprocessableEntity, "invalid_local_design",
 			"the design cannot be built locally (%d problem(s)): %s", len(problems), strings.Join(texts, "; "))
 	}
-	notBuilt := make([]string, len(bundle.Unsupported))
+	notBuilt, why := make([]string, len(bundle.Unsupported)), make(map[string]string, len(bundle.Unsupported))
 	for i, u := range bundle.Unsupported {
-		notBuilt[i] = u.NodeID
+		notBuilt[i], why[u.NodeID] = u.NodeID, u.Reason
+		if awsprovider.NotInLocalAWS(u.ServiceID) {
+			why[u.NodeID] = "not available in the local AWS (Floci)"
+		}
 	}
-	_, _ = s.AppendRunEvent(sessionID, RunEvent{Source: "p1", Check: &CheckEvent{Status: "passed", NotBuilt: notBuilt}})
+	_, _ = s.AppendRunEvent(sessionID, RunEvent{Source: "p1", Check: &CheckEvent{Status: "passed", NotBuilt: notBuilt, NotBuiltWhy: why}})
 
 	resp, err := s.runnerReq(ctx, http.MethodPut, "/v1/local/sessions/"+sessionID+"/design",
 		map[string]any{"canvas": in.Canvas, "region": in.Region, "externalEndpoint": s.ownFloci()})

@@ -266,7 +266,7 @@ func TestUp_SaysThatNoQueueStartsAFunction(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.ContainsFunc(events, func(e Event) bool {
-		return e.Phase == PhaseNotice && strings.HasPrefix(e.Message, "No queue starts Worker in the local environment.")
+		return e.Phase == PhaseNotice && strings.HasPrefix(e.Message, "No queue or stream starts Worker in the local environment.")
 	}) {
 		t.Errorf("nothing says that the trigger is off: %+v", events)
 	}
@@ -435,11 +435,26 @@ func TestTriggerOverrides_TheStandInTakesNoMessages(t *testing.T) {
 	// And the person is told, by the names of the drawing.
 	files := map[string][]byte{"main.tf": []byte("# preflight:node q\nresource \"aws_sqs_queue\" \"q\" {}\nresource \"aws_lambda_event_source_mapping\" \"q_fn\" {\n  event_source_arn = aws_sqs_queue.q.arn\n  function_name = aws_lambda_function.fn.arn\n}\n# preflight:node fn\nresource \"aws_lambda_function\" \"fn\" {}\n"),
 		"preflight.tf": []byte("locals {\n  preflight = {\n    nodes = { \"aws_lambda_function.fn\" = { id = \"fn\", label = \"Worker\" } }\n  }\n}\n")}
-	if got := triggersOff(files); !strings.HasPrefix(got, "No queue starts Worker in the local environment.") {
+	if got := triggersOff(files); !strings.HasPrefix(got, "No queue or stream starts Worker in the local environment.") {
 		t.Errorf("the person is told %q", got)
 	}
 	if got := triggersOff(map[string][]byte{"main.tf": []byte("resource \"aws_sqs_queue\" \"q\" {}\n")}); got != "" {
 		t.Errorf("a design without a trigger says %q", got)
+	}
+}
+
+// The drawing does not say which message goes where, and a person who sends one there has to know that all rules take it.
+func TestTheRulesOfAGatewayTakeEveryMessage(t *testing.T) {
+	files := map[string][]byte{"preflight.tf": []byte("locals {\n  preflight = {\n    nodes = { \"aws_iot_topic_rule.gateway\" = { id = \"gateway\", label = \"Vehicle gateway\" } }\n  }\n}\n")}
+	rule := func(argument, value string) FilledInput {
+		return FilledInput{Address: "aws_iot_topic_rule.gateway", NodeID: "gateway", Argument: argument, Value: value}
+	}
+	got := rulesTakeAll(files, []FilledInput{rule("name", `"preflight_gateway"`), rule("sql_kinesis_a", `"SELECT * FROM '#'"`), rule("sql_sqs_b", `"SELECT * FROM '#'"`)})
+	if want := "In the local environment each rule of Vehicle gateway passes on every message (SELECT * FROM '#')."; !strings.HasPrefix(got, want) {
+		t.Errorf("the person is told %q, want %q", got, want)
+	}
+	if got := rulesTakeAll(files, []FilledInput{{Address: "aws_sqs_queue.q", NodeID: "q", Argument: "name", Value: `"q"`}}); got != "" {
+		t.Errorf("a design without a rule says %q", got)
 	}
 }
 
@@ -483,9 +498,9 @@ func TestTheLocalCopyOfTheWebTiersIsValid(t *testing.T) {
 	}
 }
 
-// Live: the two designs that hold what the generator writes beside a service, in the real pinned Floci. The first is a web
-// design with instances, an Aurora cluster and an HTTPS load balancer, the second has functions behind a load balancer and
-// behind a queue. What was created, what was refused and how long each took goes to the page of the run on GitHub: an
+// Live: the designs that hold what the generator writes, in the real pinned Floci. The first is a web design with instances, an
+// Aurora cluster and an HTTPS load balancer, the second has functions behind a load balancer and behind a queue, and the third
+// has nearly every other service. What was created, what was refused and how long each took goes to the page of the run on GitHub: an
 // untried type that is created there can lose its untried_locally entry in providers/aws.
 func TestLab_Live_Designs(t *testing.T) {
 	if os.Getenv("PREFLIGHT_LOCALLAB_LIVE") == "" {
@@ -496,11 +511,23 @@ func TestLab_Live_Designs(t *testing.T) {
 			t.Skip(bin + " not on PATH")
 		}
 	}
-	for _, d := range []struct{ name, path string }{
-		{"web-tiers", "../../golden/designs/web-tiers/canvas.json"},
-		{"event-driven", "../../golden/templates/event-driven/canvas.json"},
+	// The sample does not say what machines its cluster has. With them, the code has a node group too.
+	machines := func(doc *core.CanvasDocument) {
+		for i, n := range doc.Nodes {
+			if n.ServiceID == "aws_eks_cluster" {
+				doc.Nodes[i].Sizing = map[string]string{"instance_type": "m7g.large", "count": "2"}
+			}
+		}
+	}
+	for _, d := range []struct {
+		name, path string
+		change     func(*core.CanvasDocument)
+	}{
+		{"web-tiers", "../../golden/designs/web-tiers/canvas.json", nil},
+		{"event-driven", "../../golden/templates/event-driven/canvas.json", nil},
+		{"fleet-tracking", "../../golden/templates/fleet-tracking/canvas.json", machines},
 	} {
-		t.Run(d.name, func(t *testing.T) { liveBuild(t, d.name, bundleOf(t, d.path, nil)) })
+		t.Run(d.name, func(t *testing.T) { liveBuild(t, d.name, bundleOf(t, d.path, d.change)) })
 	}
 }
 

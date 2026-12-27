@@ -72,7 +72,7 @@ func sameAnswers(t *testing.T, doc core.CanvasDocument, registry providers.Regis
 		t.Errorf("Preflight does not check what it wrote itself: %+v", unknown)
 	}
 	for _, r := range code.NotPriced() {
-		if r.Kind != "aws_rds_cluster_instance" { // these cost money, and Preflight says that it has no price for them
+		if r.Kind != "aws_rds_cluster_instance" && r.Kind != "aws_eks_node_group" { // these cost money, and Preflight says that it has no price for them
 			t.Errorf("Preflight has no price for what it wrote itself: %+v", r)
 		}
 	}

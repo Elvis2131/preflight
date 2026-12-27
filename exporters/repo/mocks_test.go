@@ -7,7 +7,8 @@ import (
 )
 
 // Where the code passes an ARN on, the exported test has one of the right form for it. OpenTofu otherwise makes up a random text,
-// and the provider refuses that ("is an invalid ARN: arn: invalid prefix"), so the repository would fail its own tests.
+// and the provider refuses that ("is an invalid ARN: arn: invalid prefix"), so the repository would fail its own tests. An
+// output takes any text.
 func TestTheExportedTestsHaveAnARNForEveryOneTheCodePassesOn(t *testing.T) {
 	passedOn := regexp.MustCompile(`= (aws_[a-z_]+)\.[A-Za-z0-9_-]+\.arn\b`)
 	seen := 0
@@ -17,7 +18,7 @@ func TestTheExportedTestsHaveAnARNForEveryOneTheCodePassesOn(t *testing.T) {
 			t.Errorf("%s: %d mocked providers, want one", b.id, n)
 		}
 		for name, data := range b.repo.Files {
-			if !strings.HasSuffix(name, ".tf") {
+			if !strings.HasSuffix(name, ".tf") || name == "outputs.tf" {
 				continue
 			}
 			for _, m := range passedOn.FindAllStringSubmatch(string(data), -1) {

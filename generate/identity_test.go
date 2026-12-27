@@ -334,12 +334,12 @@ func TestGenerate_AServiceItCannotWriteIsNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := generate.Generate(core.CanvasDocument{Nodes: []core.CanvasNode{
-		{ID: "a", Type: core.NodeTypeExternalDependency, Label: "Amazon Athena", ServiceID: "aws_service:athena", Capability: map[string]string{}},
+		{ID: "a", Type: core.NodeTypeExternalDependency, Label: "Amazon Location", ServiceID: "aws_service:location-service", Capability: map[string]string{}},
 	}}, registry)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(b.Unsupported) != 1 || b.Unsupported[0].Reason != "Preflight cannot write Terraform for this service yet" || b.Unsupported[0].ServiceID != "aws_service:athena" {
+	if len(b.Unsupported) != 1 || b.Unsupported[0].Reason != "Preflight cannot write Terraform for this service yet" || b.Unsupported[0].ServiceID != "aws_service:location-service" {
 		t.Errorf("unsupported = %+v", b.Unsupported)
 	}
 }

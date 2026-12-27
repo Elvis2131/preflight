@@ -51,6 +51,7 @@ trusted_by:
   - {service: aws_neptune_cluster, principal: rds.amazonaws.com, url: https://docs.aws.amazon.com/neptune/latest/userguide/bulk-load-tutorial-IAM-CreateRole.html, quote: '"Service": [ "rds.amazonaws.com"', checked: 2026-12-26}
   - {service: aws_redshift_cluster, principal: redshift.amazonaws.com, url: https://docs.aws.amazon.com/redshift/latest/mgmt/redshift-iam-authentication-access-control.html, quote: '"Service": "redshift.amazonaws.com"', checked: 2026-12-26}
   - {service: aws_kinesis_firehose_delivery_stream, principal: firehose.amazonaws.com, url: https://docs.aws.amazon.com/firehose/latest/dev/controlling-access.html, quote: '"Service": [ "firehose.amazonaws.com"', checked: 2026-12-26}
+  - {service: "aws_service:iot-core", principal: iot.amazonaws.com, url: https://docs.aws.amazon.com/iot/latest/developerguide/iot-create-role.html, quote: '"Service": "iot.amazonaws.com"', checked: 2026-12-26}
   - {service: aws_sfn_state_machine, principal: states.amazonaws.com, url: https://docs.aws.amazon.com/step-functions/latest/dg/procedure-create-iam-role.html, quote: '"Service":[ "states.amazonaws.com"', checked: 2026-12-26}
   - {service: "aws_service:codebuild", principal: codebuild.amazonaws.com, url: https://docs.aws.amazon.com/codebuild/latest/userguide/setting-up-service-role.html, quote: '"Service": "codebuild.amazonaws.com"', checked: 2026-12-26}
   - {service: "aws_service:codepipeline", principal: codepipeline.amazonaws.com, url: https://docs.aws.amazon.com/codepipeline/latest/userguide/pipelines-create-service-role-cli.html, quote: '"Service": "codepipeline.amazonaws.com"', checked: 2026-12-26}
@@ -64,7 +65,20 @@ role_permissions:
     - {service: aws_dynamodb_table, url: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/security-iam.html, quote: "By default, users and roles have no permissions.", checked: 2026-12-26}
     - {service: aws_sqs_queue, url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/security-iam.html, quote: "By default, users and roles have no permissions.", checked: 2026-12-26}
     - {service: aws_lambda_function, url: https://docs.aws.amazon.com/lambda/latest/dg/security-iam.html, quote: "By default, users and roles have no permissions.", checked: 2026-12-26}
+    - {service: aws_kinesis_stream, url: https://docs.aws.amazon.com/streams/latest/dev/controlling-access.html, quote: "By default, IAM users don't have permission to use resources and API actions, so all requests are denied.", checked: 2026-12-26}
+    - {service: aws_sns_topic, url: https://docs.aws.amazon.com/sns/latest/dg/security-iam.html, quote: "By default, users and roles have no permissions.", checked: 2026-12-26}
+    - {service: aws_secretsmanager_secret, url: https://docs.aws.amazon.com/secretsmanager/latest/userguide/auth-and-access_iam-policies.html, quote: "In an identity-based policy, you specify which secrets the identity can access and the actions the identity can perform on the secrets.", checked: 2026-12-26}
+    - {service: aws_kinesis_firehose_delivery_stream, url: https://docs.aws.amazon.com/firehose/latest/dev/controlling-access.html, quote: "To give your application access to your Firehose stream, use a policy similar to this example.", checked: 2026-12-27}
+    - {service: aws_cloudwatch_event_bus, url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-iam.html, quote: "Your credentials must have permissions to access AWS resources", checked: 2026-12-27}
+    - {service: "aws_service:iot-core", url: https://docs.aws.amazon.com/iot/latest/developerguide/security-iam.html, quote: "By default, users and roles have no permissions.", checked: 2026-12-27}
+    - {service: "aws_service:athena", url: https://docs.aws.amazon.com/athena/latest/ug/security-iam-athena.html, quote: "Amazon Athena uses AWS Identity and Access Management (IAM) policies to restrict access to Athena operations.", checked: 2026-12-27}
   policies:
+    - policy: AmazonEKSClusterPolicy
+      service: aws_eks_cluster
+      always: true
+      url: https://docs.aws.amazon.com/eks/latest/userguide/cluster-iam-role.html
+      quote: "Before you can create Amazon EKS clusters, you must create an IAM role with either of the following IAM policies: AmazonEKSClusterPolicy"
+      checked: 2026-12-27
     - policy: AWSLambdaVPCAccessExecutionRole
       service: aws_lambda_function
       in_network: true
@@ -82,4 +96,10 @@ role_permissions:
       reads: aws_dynamodb_table
       url: https://docs.aws.amazon.com/lambda/latest/dg/services-dynamodb-eventsourcemapping.html
       quote: To configure your function to read from DynamoDB Streams, attach the AWSLambdaDynamoDBExecutionRole AWS managed policy to your execution role and then create a DynamoDB trigger.
+      checked: 2026-12-26
+    - policy: AWSLambdaKinesisExecutionRole
+      service: aws_lambda_function
+      reads: aws_kinesis_stream
+      url: https://docs.aws.amazon.com/lambda/latest/dg/services-kinesis-create.html
+      quote: The AWS managed policy AWSLambdaKinesisExecutionRole includes these permissions.
       checked: 2026-12-26

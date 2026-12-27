@@ -830,3 +830,23 @@ func TestGateLocalDesign_AnEmptyDrawing(t *testing.T) {
 		t.Errorf("problems %+v, %v", problems, err)
 	}
 }
+
+// When nothing can be built, the person reads what to change in the drawing. The general sentence is for a design where Preflight or
+// the local AWS is the reason.
+func TestGateLocalDesign_NothingToBuild(t *testing.T) {
+	cluster := core.CanvasNode{ID: "apps", Type: core.NodeTypeContainerWorkload, ServiceID: "aws_eks_cluster", Label: "Apps"}
+	posted := core.CanvasNode{ID: "box", Type: core.NodeTypeExternalDependency, ServiceID: "aws_service:snowball-edge", Label: "Import device"}
+	const general = "Preflight cannot build any of these services locally yet."
+	for name, tc := range map[string]struct {
+		nodes      []core.CanvasNode
+		node, text string
+	}{
+		"a cluster outside a network": {[]core.CanvasNode{cluster, posted}, "apps", "It stands in no subnet, and AWS asks for two when it makes a cluster"},
+		"a device":                    {[]core.CanvasNode{posted}, "", general},
+	} {
+		problems, _, err := server.GateLocalDesign(core.CanvasDocument{Nodes: tc.nodes})
+		if err != nil || len(problems) != 1 || problems[0].NodeID != tc.node || !strings.HasPrefix(problems[0].Text, tc.text) {
+			t.Errorf("%s: problems %+v, %v", name, problems, err)
+		}
+	}
+}

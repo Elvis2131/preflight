@@ -90,6 +90,9 @@ func (c *structCtx) companionFor(typ string, key ...string) (addr string, isNew 
 	if c.companions == nil {
 		c.companions = map[string]string{}
 	}
+	if len(key) == 0 {
+		names = []string{"copy"} // it belongs to the whole design
+	}
 	c.companions[id] = c.freeAddress(typ + "." + strings.Join(names, "_"))
 	return c.companions[id], true
 }

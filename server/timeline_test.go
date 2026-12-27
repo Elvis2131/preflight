@@ -436,7 +436,7 @@ func TestTimeline_APartThatIsLeftOutIsNamedAndTheBuildIsReady(t *testing.T) {
 	const db, front = "Orders is not in the local environment. The local AWS did not create it.", "Front is in the local environment without its listener. The local AWS did not create it."
 	s.lab(5, server.LabEvent{Generation: 1, Phase: "left_out", NodeID: "db", Resource: "aws_x.db", Message: db, Error: &server.LabEventError{Code: "left_out", Detail: "InvalidAction"}})
 	s.lab(5, server.LabEvent{Generation: 1, Phase: "left_out", NodeID: "front", Resource: "aws_x.front", Message: front, Error: &server.LabEventError{Code: "partly"}})
-	s.lab(5, server.LabEvent{Generation: 1, Phase: "notice", Message: "No queue starts Worker in the local environment."})
+	s.lab(5, server.LabEvent{Generation: 1, Phase: "notice", Message: "Nothing starts Worker in the local environment."})
 	s.lab(5, server.LabEvent{Generation: 1, Phase: "applied", Step: "create_resources", StepStatus: "done", Message: "Applied"})
 	s.lab(5, server.LabEvent{Generation: 1, Phase: "ready", Message: "Environment ready"})
 
@@ -453,7 +453,7 @@ func TestTimeline_APartThatIsLeftOutIsNamedAndTheBuildIsReady(t *testing.T) {
 	if n := tl.Nodes["queue"]; n.State != "ready" {
 		t.Errorf("the queue shows as %+v", n)
 	}
-	if len(tl.Notices) != 2 || tl.Notices[0] != "No queue starts Worker in the local environment." || !strings.Contains(tl.Notices[1], "does not mean that something is wrong with your design") { // each part says its own sentence, once
+	if len(tl.Notices) != 2 || tl.Notices[0] != "Nothing starts Worker in the local environment." || !strings.Contains(tl.Notices[1], "does not mean that something is wrong with your design") { // each part says its own sentence, once
 		t.Errorf("notices = %q", tl.Notices)
 	}
 	for _, st := range tl.Steps {
@@ -639,10 +639,10 @@ func TestTimeline_ACancelledBuildHasNoFailure(t *testing.T) {
 // The runner waits a moment before it builds. The first build shows as running from the start.
 func TestTimeline_AFirstBuildRunsFromTheMomentItIsAccepted(t *testing.T) {
 	s := newStream()
-	s.evs = append(s.evs, server.RunEvent{Seq: 1, At: s.tick(1), Source: "p1", Check: &server.CheckEvent{Status: "passed", NotBuilt: []string{"db"}}})
+	s.evs = append(s.evs, server.RunEvent{Seq: 1, At: s.tick(1), Source: "p1", Check: &server.CheckEvent{Status: "passed", NotBuilt: []string{"db"}, NotBuiltWhy: map[string]string{"db": "it stands in no subnet"}}})
 	s.lab(1, server.LabEvent{Phase: "pending", Message: "p"})
 	tl := server.ProjectTimeline(s.evs, nil)
-	if tl.Status != server.RunRunning || tl.PendingChanges || step(tl, "check_design").Status != "done" || len(tl.NotBuilt) != 1 {
+	if tl.Status != server.RunRunning || tl.PendingChanges || step(tl, "check_design").Status != "done" || len(tl.NotBuilt) != 1 || tl.NotBuiltWhy["db"] == "" {
 		t.Errorf("timeline = %+v; want running, the check done, and what is left out", tl)
 	}
 	s.lab(1, server.LabEvent{Phase: "cancelled", Message: "c"})

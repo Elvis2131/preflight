@@ -337,13 +337,14 @@ func (l *Lab) failSaying(code, resource, detail, output string, err error) error
 // ElastiCache, Lambda) are metadata-only; mounting the socket is a security decision
 // that would change those probe results, and is not made implicitly.
 //
-// So Floci is told that it has none for the services that ask Docker while it starts (ECS) and for every VPC, instance and
-// database. A question that fails is asked six times with growing pauses, 15.5 seconds in all (RetryingDockerHttpClient,
+// So Floci is told that it has none for the services that ask Docker while it starts (ECS) and for every VPC, instance,
+// database and Kubernetes cluster. A question that fails is asked six times with growing pauses, 15.5 seconds in all (RetryingDockerHttpClient,
 // Floci 2.2.0). The start asked once and a VPC five times, and nearly everything else waits for the VPC. What is stored and
 // answered is the same.
 func FlociRunArgs(name string, port int, image string) []string {
 	return []string{"run", "-d", "--name", name, "-p", "127.0.0.1:" + strconv.Itoa(port) + ":4566",
-		"-e", "FLOCI_SERVICES_ECS_MOCK=true", "-e", "FLOCI_SERVICES_EC2_MOCK=true", "-e", "FLOCI_SERVICES_RDS_MOCK=true", image}
+		"-e", "FLOCI_SERVICES_ECS_MOCK=true", "-e", "FLOCI_SERVICES_EC2_MOCK=true", "-e", "FLOCI_SERVICES_RDS_MOCK=true",
+		"-e", "FLOCI_SERVICES_EKS_MOCK=true", image}
 }
 
 // Container returns the name of the Floci container this lab started, or "" when it has none
@@ -571,8 +572,10 @@ func (l *Lab) Up(ctx context.Context, b generate.Bundle) (*Result, error) {
 		l.emit(Event{Phase: PhaseLeftOut, NodeID: p.NodeID, Resource: p.Address, Message: p.Message,
 			Error: &EventError{Code: p.Code, Resource: p.Address, Detail: p.Detail}})
 	}
-	if off := triggersOff(b.Files); off != "" {
-		l.emit(Event{Phase: PhaseNotice, Message: off})
+	for _, say := range []string{triggersOff(b.Files), rulesTakeAll(b.Files, filled)} {
+		if say != "" {
+			l.emit(Event{Phase: PhaseNotice, Message: say})
+		}
 	}
 
 	// 5. Outputs, values only.

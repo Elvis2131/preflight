@@ -15,6 +15,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"sort"
@@ -34,6 +35,9 @@ const localRoleARN = "arn:aws:iam::" + FlociAccount + ":role/preflight-local"
 
 // localCertificateARN has the form of a certificate in Floci's account. There is none behind it.
 const localCertificateARN = "arn:aws:acm:us-east-1:" + FlociAccount + ":certificate/00000000-0000-0000-0000-000000000000"
+
+// localKeyARN has the form of a KMS key in Floci's account. There is none behind it.
+const localKeyARN = "arn:aws:kms:us-east-1:" + FlociAccount + ":key/00000000-0000-0000-0000-000000000000"
 
 // FilledInput is one input variable the lab supplied, for the Result and the report.
 type FilledInput struct {
@@ -60,6 +64,20 @@ func str(s string) func(string) string { return func(string) string { return fmt
 func num(n int) func(string) string    { return func(string) string { return fmt.Sprint(n) } }
 func named(prefix string) func(string) string {
 	return func(name string) string { return fmt.Sprintf("%q", prefix+strings.ReplaceAll(name, "_", "-")) }
+}
+
+// short is such a name for a service that takes at most room characters, and only words with one sep between them: "A name cannot
+// end with a hyphen or contain two consecutive hyphens." (Amazon ElastiCache API Reference, CreateReplicationGroup, fetched
+// 2026-12-27) One that lost something on the way ends in a code of the whole, so that two of them stay apart.
+func short(room int, sep string) func(string) string {
+	return func(name string) string {
+		words := strings.FieldsFunc(name, func(r rune) bool { return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') })
+		full := strings.Join(append([]string{"preflight"}, words...), sep)
+		if len(full) > room || strings.Join(words, "_") != name {
+			full = fmt.Sprintf("%s%s%08x", strings.TrimRight(full[:min(len(full), room-9)], sep), sep, crc32.ChecksumIEEE([]byte(name)))
+		}
+		return fmt.Sprintf("%q", full)
+	}
 }
 
 // localInputs is the whole table, in match order. Names are derived from the resource
@@ -102,6 +120,39 @@ var localInputs = []localInput{
 	{"aws_lambda_function", "handler", str("index.handler"), false},
 	{"aws_lambda_function", "runtime", str("python3.12"), false},
 	{"aws_sqs_queue", "name", named("preflight-"), false},
+	{"aws_elasticache_replication_group", "replication_group_id", short(40, "-"), false},
+	{"aws_elasticache_replication_group", "node_type", str("cache.t3.micro"), false},
+	{"aws_elasticache_replication_group", "num_cache_clusters", num(2), false},
+	{"aws_eks_cluster", "name", named("preflight-"), false},
+	{"aws_eks_cluster", "role_arn", str(localRoleARN), false},
+	{"aws_eks_cluster", "machines_role", str(localRoleARN), false},
+	{"aws_eks_cluster", "ami_type", str("AL2023_x86_64_STANDARD"), false},
+	{"aws_eks_cluster", "secrets_key_arn", str(localKeyARN), false},
+	{"aws_wafv2_web_acl", "scope", str("REGIONAL"), false},
+	{"aws_cognito_user_pool", "name", named("preflight-"), false},
+	{"aws_athena_workgroup", "name", named("preflight-"), false},
+	{"aws_cloudwatch_event_bus", "name", named("preflight-"), false},
+	{"aws_kinesis_stream", "name", named("preflight-"), false},
+	{"aws_kinesis_stream", "stream_mode_details_stream_mode", str("ON_DEMAND"), false},
+	{"aws_kinesis_stream", "starting_position", str("TRIM_HORIZON"), false},
+	{"aws_kinesis_firehose_delivery_stream", "name", short(64, "-"), false},
+	{"aws_kinesis_firehose_delivery_stream", "role_arn", str(localRoleARN), false},
+	{"aws_kinesisanalyticsv2_application", "name", named("preflight-"), false},
+	{"aws_kinesisanalyticsv2_application", "runtime_environment", str("FLINK-1_20"), false},
+	{"aws_kinesisanalyticsv2_application", "service_execution_role", str(localRoleARN), false},
+	{"aws_iot_topic_rule", "name", short(64, "_"), false},
+	{"aws_iot_topic_rule", "role_arn", str(localRoleARN), false},
+	{"aws_iot_topic_rule", "sql_*", str("SELECT * FROM '#'"), false}, // every message: the person's app has topics of its own
+	{"aws_iot_topic_rule", "partition_key_*", str("$${topic()}"), false},
+}
+
+// answers reports whether the rule is about this argument of this type. An argument that ends in * is the start of several.
+func (r localInput) answers(resourceType, argument string) bool {
+	if r.resourceType != "" && r.resourceType != resourceType {
+		return false
+	}
+	start, several := strings.CutSuffix(r.argument, "*")
+	return r.argument == argument || several && strings.HasPrefix(argument, start)
 }
 
 // Stand-ins (fixtures): a few inputs name a resource that must already exist (a
@@ -300,7 +351,7 @@ func BuildInputs(dir, region string, addresses map[string]string) (tfvars []byte
 		fi := FilledInput{Variable: in.name, Address: o.addr, NodeID: o.node, Argument: arg, Provenance: "assumed"}
 		var rule *localInput
 		for i := range localInputs {
-			if localInputs[i].argument == arg && (localInputs[i].resourceType == "" || localInputs[i].resourceType == o.resType) {
+			if localInputs[i].answers(o.resType, arg) {
 				rule = &localInputs[i]
 				break
 			}

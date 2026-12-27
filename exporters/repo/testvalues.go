@@ -51,6 +51,17 @@ var formedValues = map[string]string{
 	"aws_db_instance.engine":            "postgres",
 	"aws_db_instance.allocated_storage": "20",
 	"aws_rds_cluster.engine":            "aurora-postgresql",
+	"aws_wafv2_web_acl.scope":           "REGIONAL",
+	"aws_eks_cluster.secrets_key_arn":   "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000",
+	"aws_eks_cluster.ami_type":          "AL2023_x86_64_STANDARD",
+	"aws_iot_topic_rule.name":           "placeholder",
+
+	"aws_kinesis_stream.stream_mode_details_stream_mode":        "ON_DEMAND",
+	"aws_kinesis_stream.starting_position":                      "LATEST",
+	"aws_kinesisanalyticsv2_application.runtime_environment":    "FLINK-1_20",
+	"aws_kinesisanalyticsv2_application.service_execution_role": "arn:aws:iam::123456789012:role/placeholder",
+	"aws_elasticache_replication_group.num_cache_clusters":      "2",
+	"aws_elasticache_replication_group.node_type":               "cache.t4g.small",
 }
 
 // testValue is the text of a value for the exported tests: one the provider accepts when there is one for the name, and

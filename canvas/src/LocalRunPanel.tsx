@@ -60,7 +60,7 @@ export function LocalRunPanel({ run, hidden, nameOf, inNames, onShow, onOpenSett
         {steps && folded && <details><summary>{lacking && t.status !== "ready" ? "The last build" : "Steps"}</summary>{steps}</details>}
       </div>
       {!folded && steps}
-      {t && !lacking && <NotBuilt ids={t.notBuilt ?? []} nameOf={nameOf} />}
+      {t && !lacking && <NotBuilt ids={t.notBuilt ?? []} why={t.notBuiltWhy ?? {}} nameOf={nameOf} />}
       {children}
     </aside>
   );
@@ -157,14 +157,19 @@ function LeftOut({ parts, nameOf, onShow }: { parts: { nodeId: string; message: 
   return parts.length <= 3 ? list : <details className="local-run-fold"><summary>{parts.length} services are missing or not complete</summary>{list}</details>;
 }
 
-// What Preflight has no code for yet.
-function NotBuilt({ ids, nameOf }: { ids: string[]; nameOf: (id: string) => string | undefined }) {
-  const names = ids.map((id) => nameOf(id)).filter((n) => n !== undefined);
-  if (names.length === 0) return null;
-  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-  if (names.length <= 3) return <p className="local-run-note" data-testid="local-not-built">Preflight cannot build {list} locally yet. The rest is built without {names.length > 1 ? "them" : "it"}.</p>;
-  return <details className="local-run-fold" data-testid="local-not-built"><summary>{names.length} services are not built locally yet</summary>
-    <p className="local-run-note">Preflight cannot build these locally yet, and builds the rest without them: {list}.</p></details>;
+// What the build leaves out, and why.
+function NotBuilt({ ids, why, nameOf }: { ids: string[]; why: Record<string, string>; nameOf: (id: string) => string | undefined }) {
+  const parts = ids.flatMap((id) => {
+    const name = nameOf(id);
+    return name === undefined ? [] : [{ id, name, reason: why[id] || "Preflight cannot build this locally yet" }];
+  });
+  const count = parts.length;
+  if (count === 0) return null;
+  const summary = count === 1 ? "1 service is not built locally" : `${count} services are not built locally`;
+  const list = <ul className="local-left-out">{parts.map(({ id, name, reason }) => <li key={id}><span><strong>{name}</strong>: {reason}.</span></li>)}</ul>;
+  return <div data-testid="local-not-built">{count <= 3
+    ? <><p className="local-run-note">{summary}. The rest is built without {count > 1 ? "them" : "it"}.</p>{list}</>
+    : <details className="local-run-fold"><summary>{summary}</summary><p className="local-run-note">The rest is built without them.</p>{list}</details>}</div>;
 }
 
 // The same failure in the settings of its service, with the way back.

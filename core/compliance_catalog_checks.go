@@ -179,12 +179,25 @@ func checkTransportNotModelled(c ctl, prov Provenance) []ComplianceControlResult
 		"the TLS and protocol settings of listeners and endpoints are not part of the architecture model, so transmission protection is neither confirmed nor refuted", prov)}
 }
 
+// AttachesFirewall reports whether an arrow between a web firewall and what it protects says that the two are joined. Designs draw
+// it both ways, the firewall in front or the resource asking it, and either end can be the one that the request comes from. An
+// arrow for something else, such as the firewall's logs, says nothing about it.
+func AttachesFirewall(t EdgeType, purpose ConnectionPurpose, fromFirewall bool) bool {
+	switch t {
+	case EdgeTypeDependsOn:
+		return !fromFirewall
+	case EdgeTypeRoutesTo, EdgeTypeReadsWrites:
+		return purpose == "" || purpose == PurposeRequest
+	}
+	return false
+}
+
 // checkPublicFacingBehindWAF asks, for every internet-facing load balancer, whether a web
 // application firewall is attached to it. An attached firewall supports the control (it must
 // also be configured, current and logged: process evidence). The absence of one is NOT a failure:
 // a firewall in front of the load balancer (a content-delivery or API layer) is outside the model,
 // so the result is not_assessable and says so.
-func checkPublicFacingBehindWAF(ir *IR, c ctl, prov Provenance) []ComplianceControlResult {
+func checkPublicFacingBehindWAF(ir *IR, cat ServiceCatalogue, c ctl, prov Provenance) []ComplianceControlResult {
 	byID := map[string]Node{}
 	for _, n := range ir.Nodes {
 		byID[n.ID] = n
@@ -202,18 +215,30 @@ func checkPublicFacingBehindWAF(ir *IR, c ctl, prov Provenance) []ComplianceCont
 		if internal, _, _ := declaredBool(n, "internal"); internal {
 			continue // not internet-facing: not a public-facing application
 		}
-		attached := ""
+		attached, cannot := "", ""
 		for _, e := range ir.Edges {
-			if e.Type != EdgeTypeDependsOn || e.From != n.ID {
+			other, fromFirewall := e.To, false
+			if e.To == n.ID {
+				other, fromFirewall = e.From, true
+			} else if e.From != n.ID {
 				continue
 			}
-			if t, ok := byID[e.To]; ok && t.RawAttributes["network_role"] == "web_acl" {
+			if t, ok := byID[other]; ok && t.RawAttributes["network_role"] == "web_acl" && AttachesFirewall(e.Type, e.Purpose, fromFirewall) {
+				answer := CheckConnection(cat, ConnectionQuestion{Source: connectionEndOf(n), Target: connectionEndOf(t), Edge: EdgeTypeRoutesTo, Purpose: string(PurposeRequest)})
+				if answer.Verdict == ConnectionNotSupported || answer.Verdict == ConnectionNoDocumentedPath {
+					cannot = "a web application firewall is drawn with it (" + t.ID + ") that it cannot have: " + answer.Reason
+					continue
+				}
 				attached = t.ID
 				break
 			}
 		}
 		if attached != "" {
 			out = append(out, c.result(n.ID, c.supported(), c.supportedRationale("this internet-facing load balancer has a web application firewall attached ("+attached+")"), prov))
+			continue
+		}
+		if cannot != "" {
+			out = append(out, c.result(n.ID, ComplianceNotAssessable, cannot, prov))
 			continue
 		}
 		out = append(out, c.result(n.ID, ComplianceNotAssessable,

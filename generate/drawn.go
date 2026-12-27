@@ -114,6 +114,16 @@ var zoneRegion = regexp.MustCompile(`^([a-z]+(?:-[a-z]+)+-[0-9]+)[a-z]$`)
 // value. It stays a variable, so that the same code can go somewhere else.
 func (c *structCtx) region() {
 	c.writing = core.CanvasNode{}
+	in := c.drawnRegion()
+	if in == "" {
+		c.declare("region", "string", "The AWS region to deploy to, such as us-east-1.")
+		return
+	}
+	c.declare("region", "string", "The AWS region to deploy to. The design is drawn in this one.").SetAttributeValue("default", cty.StringVal(in))
+}
+
+// drawnRegion is the one region the drawing names, or "" when it names none or several.
+func (c *structCtx) drawnRegion() string {
 	named := map[string]bool{}
 	for id := range c.addrs {
 		n := c.nodes[id]
@@ -125,10 +135,9 @@ func (c *structCtx) region() {
 		}
 	}
 	if len(named) != 1 {
-		c.declare("region", "string", "The AWS region to deploy to, such as us-east-1.")
-		return
+		return ""
 	}
-	c.declare("region", "string", "The AWS region to deploy to. The design is drawn in this one.").SetAttributeValue("default", cty.StringVal(sortedKeys(named)[0]))
+	return sortedKeys(named)[0]
 }
 
 // tiedTo lists what a rule or a route joins id to, in either direction, and what an endpoint uses.

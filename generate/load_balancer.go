@@ -22,8 +22,10 @@ import (
 //
 // The ports are not on the arrow. They come from the security groups when those give exactly one answer, and are inputs
 // when they do not. A health check is not written: the drawing states none, and AWS has a default for each part of it.
-func loadBalancer(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body) {
+func loadBalancer(c *structCtx, n core.CanvasNode, name string, res *hclwrite.Body) {
 	owner := c.addrs[n.ID]
+	thisCopy := c.thisCopy(n)
+	nameWithCode(res, name, thisCopy)
 	c.refList(res, owner, "subnets", c.outgoing(n, core.EdgeTypeContainedIn, "aws_subnet"), true)
 	c.refList(res, owner, "security_groups", c.outgoing(n, core.EdgeTypeDependsOn, "aws_security_group"), false)
 	if n.Capability["internal"] != "true" {
@@ -41,11 +43,15 @@ func loadBalancer(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body)
 	c.listener(n, to, group)
 
 	g := c.companionAt(group)
-	g.SetAttributeValue("target_type", cty.StringVal(to.kind))
+	kind := `"` + to.kind + `"`
 	if to.kind == targetFunction {
+		nameWithCode(g, name, thisCopy, kind)
+		g.SetAttributeValue("target_type", cty.StringVal(to.kind))
 		c.functionTarget(n, to.targets[0], group)
 		return
 	}
+	nameWithCode(g, name) // its place in the code; what it is made of comes below
+	g.SetAttributeValue("target_type", cty.StringVal(to.kind))
 	port := c.targetPort(n, to)
 	c.portAndProtocol(g, owner, "target_port", "target_protocol", port, to.typ, "its targets listen on", "its targets speak")
 	if vpc := c.vpcOf(n); vpc != "" {
@@ -53,6 +59,11 @@ func loadBalancer(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body)
 	} else {
 		c.input(g, owner, "vpc_id", "string")
 	}
+	of := []string{thisCopy, kind, written(g, "port"), written(g, "protocol")}
+	if vpc := written(g, "vpc_id"); vpc != thisCopy { // another VPC takes another target group
+		of = append(of, vpc)
+	}
+	nameWithCode(g, name, of...)
 	// "You can delete a target group if it is not referenced by any actions." (Elastic Load Balancing API Reference,
 	// DeleteTargetGroup, fetched 2026-12-26) Its port and protocol are "Forces new resource" (Terraform AWS provider,
 	// aws_lb_target_group), so a change of either would end in an error halfway.
@@ -64,6 +75,25 @@ func loadBalancer(c *structCtx, n core.CanvasNode, _ string, res *hclwrite.Body)
 		a.SetAttributeTraversal("target_group_arn", attrRef(group, "arn"))
 		a.SetAttributeTraversal("target_id", idRef(c.addrs[t]))
 	}
+}
+
+// thisCopy is an expression with another value in each copy of the design, for a name that cannot be used twice in an account:
+// "This name must be unique per region per account" (Elastic Load Balancing API Reference, CreateLoadBalancer, Name, fetched
+// 2026-12-27). It is the ID of the VPC. A drawing without one gets a number of its own, which stays the same as long as the
+// state does.
+func (c *structCtx) thisCopy(n core.CanvasNode) string {
+	if addr := c.addrs[c.vpcOf(n)]; addr != "" {
+		return addr + ".id"
+	}
+	addr, isNew := c.companionFor("terraform_data")
+	if isNew {
+		c.main.AppendNewline()
+		c.main.AppendUnstructuredTokens(hclwrite.Tokens{{Type: hclsyntax.TokenComment, Bytes: []byte(
+			"# Its ID is another one in each copy of this design. Names that AWS takes only once in an account are made with it.\n")}})
+		c.main.AppendNewBlock("resource", strings.SplitN(addr, ".", 2))
+	}
+	c.beside[n.ID] = append(c.beside[n.ID], addr)
+	return addr + ".id"
 }
 
 const (
@@ -159,15 +189,21 @@ type passing struct {
 // notTraffic are the purposes of an arrow from a load balancer that is not about what its clients send.
 var notTraffic = []core.ConnectionPurpose{core.PurposeLogOrExport, core.PurposeReplication, core.PurposeAdministration}
 
-func (c *structCtx) passesOn(n core.CanvasNode) passing {
-	var p passing
-	lb, m := c.lb(n), c.registry[n.ServiceID]
-	kind := strings.TrimSpace(n.Sizing[lb.TypeSetting])
-	for _, s := range m.ServiceSettings {
-		if s.Key == lb.TypeSetting {
+// balancerType is the type of a load balancer: what its size says, else its setting, else the one AWS makes.
+func (c *structCtx) balancerType(n core.CanvasNode) string {
+	setting := c.lb(n).TypeSetting
+	kind := strings.TrimSpace(n.Sizing[setting])
+	for _, s := range c.registry[n.ServiceID].ServiceSettings {
+		if s.Key == setting {
 			kind = cmp.Or(kind, strings.TrimSpace(n.ServiceSettings[s.Key]), s.Default)
 		}
 	}
+	return kind
+}
+
+func (c *structCtx) passesOn(n core.CanvasNode) passing {
+	var p passing
+	lb, kind := c.lb(n), c.balancerType(n)
 	const parts = "its listener, its target group and the targets attached to it"
 	typ, ok := lb.Types[kind]
 	if !ok {
@@ -180,7 +216,7 @@ func (c *structCtx) passesOn(n core.CanvasNode) passing {
 	var none []string
 	arrows := false
 	for _, e := range c.edges {
-		if e.From != n.ID || e.Type != core.EdgeTypeRoutesTo || slices.Contains(p.targets, e.To) || slices.Contains(notTraffic, e.Purpose) {
+		if e.From != n.ID || e.Type != core.EdgeTypeRoutesTo || slices.Contains(p.targets, e.To) || slices.Contains(notTraffic, e.Purpose) || c.attachesFirewall(e) {
 			continue
 		}
 		arrows = true

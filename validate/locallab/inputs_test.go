@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -80,6 +81,29 @@ func TestBuildInputs_FillsAssumedAndHidesSecrets(t *testing.T) {
 }
 
 // A variable with no placeholder is reported against its node, never guessed.
+// "A name cannot end with a hyphen or contain two consecutive hyphens." The name in the code can have anything in it.
+func TestShortNamesAreNamesThatAWSTakes(t *testing.T) {
+	taken := map[string]string{}
+	for _, name := range []string{"live_map", "cache__live_", "cache_live", "Cache_", "_____", "______", strings.Repeat("a", 60), strings.Repeat("a", 61)} {
+		for sep, room := range map[string]int{"-": 40, "_": 64} {
+			got, err := strconv.Unquote(short(room, sep)(name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) > room || strings.Contains(got, sep+sep) || strings.HasSuffix(got, sep) || !strings.HasPrefix(got, "preflight"+sep) {
+				t.Errorf("%q becomes %q", name, got)
+			}
+			if other, ok := taken[got]; ok {
+				t.Errorf("%q and %q both become %q", name, other, got)
+			}
+			taken[got] = name
+		}
+	}
+	if got := short(40, "-")("live_map"); got != `"preflight-live-map"` {
+		t.Errorf("a name that fits is %s", got)
+	}
+}
+
 func TestBuildInputs_UnknownVariableIsMissingNotGuessed(t *testing.T) {
 	src := varsTF + `variable "aws_sqs_queue_jobs_exotic_setting" { type = string }` + "\n" + `variable "orphan_thing" { type = string }` + "\n"
 	_, _, missing, _, err := BuildInputs(dirWith(t, map[string]string{"variables.tf": src}), "us-east-1", varsAddrs)

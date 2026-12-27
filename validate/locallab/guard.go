@@ -36,6 +36,7 @@ import (
 	"os"
 	"path/filepath"
 	awsprovider "preflight/providers/aws"
+	"slices"
 	"sort"
 	"strings"
 
@@ -194,13 +195,14 @@ func CheckEndpointFor(raw string, external bool) (*url.URL, error) {
 
 // endpointServices is every aws-provider endpoints key the override pins. Keys are the
 // hashicorp/aws v5 provider's names. A resource whose service is missing here would
-// fall back to the provider's real-AWS default, so this list leans wide; per-service
-// coverage of what Floci actually emulates is PC-178.
+// fall back to the provider's real-AWS default, so this list leans wide, and CheckBundle
+// refuses a bundle that names a service it does not have. Per-service coverage of what
+// Floci actually emulates is PC-178.
 var endpointServices = []string{
 	"acm", "apigateway", "apigatewayv2", "appsync", "athena", "autoscaling",
 	"cloudformation", "cloudfront", "cloudwatch", "cognitoidp", "dynamodb", "ec2", "ecr",
 	"ecs", "efs", "eks", "elasticache", "elb", "elbv2", "es", "events", "firehose", "glue",
-	"iam", "kafka", "kinesis", "kms", "lambda", "logs", "memorydb", "mq", "opensearch",
+	"iam", "iot", "kafka", "kinesis", "kinesisanalyticsv2", "kms", "lambda", "logs", "memorydb", "mq", "opensearch",
 	"rds", "redshift", "route53", "s3", "scheduler", "secretsmanager",
 	"servicediscovery", "ses", "sfn", "sns", "sqs", "ssm", "sts", "wafv2",
 }
@@ -272,25 +274,31 @@ func exprText(src []byte, expr hcl.Expression) string {
 // isGeneratedEndpoints reports whether body is exactly the generator's dynamic
 // "endpoints" block: for_each gated on var.preflight_target, and a content block whose
 // every argument is endpoints.value. Anything else could name its own URL.
-func isGeneratedEndpoints(src []byte, body hcl.Body) bool {
+//
+// It also names the services of the block the override would leave on real AWS.
+func isGeneratedEndpoints(src []byte, body hcl.Body) (generated bool, unpinned []string) {
 	c, _, _ := body.PartialContent(&hcl.BodySchema{
 		Attributes: []hcl.AttributeSchema{{Name: "for_each"}},
 		Blocks:     []hcl.BlockHeaderSchema{{Type: "content"}},
 	})
 	fe, ok := c.Attributes["for_each"]
 	if !ok || exprText(src, fe.Expr) != generatedEndpointsFor || len(c.Blocks) != 1 {
-		return false
+		return false, nil
 	}
 	attrs, diags := c.Blocks[0].Body.JustAttributes()
 	if diags.HasErrors() || len(attrs) == 0 {
-		return false
+		return false, nil
 	}
 	for _, a := range attrs {
 		if exprText(src, a.Expr) != "endpoints.value" {
-			return false
+			return false, nil
+		}
+		if !slices.Contains(endpointServices, a.Name) {
+			unpinned = append(unpinned, a.Name)
 		}
 	}
-	return true
+	sort.Strings(unpinned)
+	return true, unpinned
 }
 
 // CheckBundle refuses a bundle whose aws provider configuration could escape the
@@ -344,8 +352,14 @@ func CheckBundle(dir string) error {
 				{Type: "dynamic", LabelNames: []string{"type"}},
 			}})
 			for _, ib := range inner.Blocks {
-				if ib.Type == "dynamic" && len(ib.Labels) == 1 && ib.Labels[0] == "endpoints" && isGeneratedEndpoints(src, ib.Body) {
-					continue
+				if ib.Type == "dynamic" && len(ib.Labels) == 1 && ib.Labels[0] == "endpoints" {
+					generated, unpinned := isGeneratedEndpoints(src, ib.Body)
+					if len(unpinned) > 0 {
+						return refuse("bundle", "%s: the local lab has no local address for %s", name, strings.Join(unpinned, ", "))
+					}
+					if generated {
+						continue
+					}
 				}
 				return refuse("bundle", "%s: provider \"aws\" has a %q block; the local lab owns that setting", name, ib.Type)
 			}

@@ -44,8 +44,16 @@ export function useFilledIn(options: Options) {
   const now = useRef(options);
   useEffect(() => { now.current = options; });
 
+  // One question at a time. A subnet that is drawn right after its VPC gets a range only once the VPC has one.
+  const last = useRef<Promise<void>>(Promise.resolve());
+  const inTurn = (work: () => Promise<void>): Promise<void> => {
+    const mine = last.current.then(work);
+    last.current = mine.catch(() => {});
+    return mine;
+  };
+
   // The answer is for the drawing that was sent. When somebody drew on meanwhile, it is asked for again.
-  const ask = async (question: (doc: ReturnType<typeof serialize>, workload: Partial<Workload>) => Promise<DesignChange>, ids: string[], sent: Drawing, { before, neat, said, summary, more }: Asked): Promise<void> => {
+  const askNow = async (question: (doc: ReturnType<typeof serialize>, workload: Partial<Workload>) => Promise<DesignChange>, ids: string[], sent: Drawing, { before, neat, said, summary, more }: Asked): Promise<void> => {
     for (let attempt = 0; attempt < TRIES; attempt++) {
       const { says, change } = await question(serialize(sent.nodes, sent.edges), now.current.workload);
       const { drawing, put, say, show } = now.current;
@@ -59,6 +67,7 @@ export function useFilledIn(options: Options) {
         const next = applyChange(drawing, change);
         const laid = before && placesOf(ids, drawing) !== placesOf(ids, next) ? laidAsBefore(next, before) : next;
         const after = put(laid, neat);
+        now.current = { ...now.current, drawing: after }; // for a question that waits: the screen follows a moment later
         say(line, after, before ?? drawing, more);
         show(after.nodes.filter((n) => ids.includes(n.id)), after);
         return;
@@ -68,6 +77,7 @@ export function useFilledIn(options: Options) {
       before = neat = more = undefined; // what came between is not taken back with it
     }
   };
+  const ask = (...asked: Parameters<typeof askNow>) => inTurn(() => askNow(...asked));
 
   return {
     // sent is the drawing with the new parts, and before the one without them. A server that does not answer leaves

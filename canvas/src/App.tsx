@@ -1263,7 +1263,8 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
       setEdges((current) => addEdge({ ...connection, id: newID!, label: arrowLabel(edgeType, purpose), data: { edgeType, purpose } }, current));
       setConnected(`${labelForNode(connection.source)} is connected to ${labelForNode(connection.target)}.`);
     }
-    setConnectionPicker(null);
+    // The next arrow may be asked about already: somebody drew it as this answer came. Its question stays open.
+    setConnectionPicker((current) => current === connectionPicker ? null : current);
   };
 
   const selectPart = (nodeID: string) => setNodes((current) => current.map((item) => ({ ...item, selected: item.id === nodeID })));

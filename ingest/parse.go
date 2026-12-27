@@ -108,6 +108,9 @@ type ParsedResource struct {
 	// literal values happen to be present alongside it.
 	NestedBlocks map[string][]NestedBlock
 
+	// InnerReferences are the ones in a block inside a block. Only Annotations.compare reads them.
+	InnerReferences []ResourceRef
+
 	SourceFile string
 	SourceLine int
 }
@@ -119,6 +122,8 @@ type NestedBlock struct {
 	References map[string]ResourceRef
 	// Info classifies every attribute declared in this occurrence (PC-158).
 	Info map[string]AttrInfo
+	// Blocks names the blocks in this one, such as the allow of a default_action.
+	Blocks []string
 }
 
 // AttrShape says how readable a declared attribute's expression is to ingest.
@@ -323,6 +328,12 @@ func parseResourceBlock(block *hclsyntax.Block, sourceFile string) ParsedResourc
 					nb.References[name] = ref
 					break
 				}
+			}
+		}
+		for _, inner := range nested.Body.Blocks {
+			nb.Blocks = append(nb.Blocks, inner.Type)
+			for _, attr := range inner.Body.Attributes {
+				collectReferences(attr.Expr, &r.InnerReferences)
 			}
 		}
 		r.NestedBlocks[nested.Type] = append(r.NestedBlocks[nested.Type], nb)

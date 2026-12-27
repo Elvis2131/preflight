@@ -51,7 +51,8 @@ await add("load");
 await add("ec2");
 await add("");
 await add("rds");
-const ids = await page.locator(".service-node").evaluateAll((all) => Object.fromEntries(all.map((n) => [n.innerText.trim().split("\n")[0], n.closest(".react-flow__node").dataset.id])));
+// The mark of a card that asks for something stands before its name.
+const ids = await page.locator(".service-node").evaluateAll((all) => Object.fromEntries(all.map((n) => [n.innerText.trim().split("\n").find((line) => line !== "!"), n.closest(".react-flow__node").dataset.id])));
 const [door, first, second] = ["Elastic Load Balancing", "Amazon EC2", "Amazon EC2 2"].map((name) => ids[name]);
 check("four services are on the drawing", !!door && !!first && !!second && !!ids["Amazon RDS"], JSON.stringify(ids));
 

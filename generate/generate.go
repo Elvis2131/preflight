@@ -4,8 +4,8 @@
 //
 // Generation is a pure function of the canvas document and the provider registry: the
 // same design always produces byte-identical files (NFR-1). Resources are emitted only
-// for services this package has an emitter for AND the registry maps; everything else
-// is reported against its canvas node in Bundle.Unsupported, never silently dropped.
+// for services this package has an emitter for; everything else is reported against its
+// canvas node in Bundle.Unsupported, never silently dropped.
 //
 // Everything Terraform can say is said as real resource arguments (ADR-008 §1). Edge
 // types, design_* intent and canvas node identity go into one generated
@@ -77,6 +77,12 @@ type requiredInput struct {
 // emitter is everything needed to generate one service. Only services listed here are
 // generated; adding one is adding an entry plus a round-trip template that covers it.
 type emitter struct {
+	// node is set for a service that the provider data does not map: the kind of part it is drawn as. Preflight reads nothing in
+	// its code but that it is there, so the annotation names the service, and every stated value is in it (ADR-008).
+	node core.NodeType
+	// resource is the Terraform type it is written as, when that is not the name the canvas has for the service.
+	resource string
+
 	inputs []requiredInput
 	// blockInputs are required inputs that live in a nested block, e.g. DynamoDB's
 	// attribute { name, type } for its hash key. Block name -> inputs.
@@ -88,6 +94,9 @@ type emitter struct {
 	// rawBlocks are canvas capability keys written as an argument of a nested block, as "block.argument". The annotation keeps
 	// them under their own key, because the block reads back under another one.
 	rawBlocks map[string]string
+	// writes are canvas capability keys that structure writes as something else than an argument of this resource. The annotation
+	// keeps them, because nothing in the code reads back under their key.
+	writes []string
 	// structure writes relationships and structured canvas fields (network.go).
 	structure structure
 	// handles are the structured canvas fields structure writes; any other one set on
@@ -98,16 +107,28 @@ type emitter struct {
 	// lacks says what the written resource needs before it works and the bundle does not have, or "".
 	lacks func(c *structCtx, n core.CanvasNode) string
 	// sizing maps canvas sizing keys to the argument ingest's buildSizing reads them
-	// from, or to "" when structure writes it. Any other sizing key except region, and one
-	// the provider data has a limit for, makes the node unsupported.
+	// from, to "" when structure writes it, or to inAnnotation. Any other sizing key except
+	// region, and one the provider data has a limit for, makes the node unsupported.
 	sizing map[string]string
+}
+
+// inAnnotation stands for a size that is kept in the annotation, and that structure answers for.
+const inAnnotation = "-"
+
+// resourceType is the Terraform type that a service is written as.
+func resourceType(serviceID string) string { return cmp.Or(emitters[serviceID].resource, serviceID) }
+
+// typeOf is the resource type in an address.
+func typeOf(addr string) string {
+	typ, _, _ := strings.Cut(addr, ".")
+	return typ
 }
 
 var emitters = map[string]emitter{
 	"aws_route53_record":  {inputs: []requiredInput{{Arg: "zone_id", Type: "string"}, {Arg: "name", Type: "string"}}, rawArgs: []string{"name", "type"}, structure: dnsRecord},
 	"aws_lambda_function": {inputs: []requiredInput{{Arg: "function_name", Type: "string"}, {Arg: "filename", Type: "string"}, {Arg: "handler", Type: "string"}, {Arg: "runtime", Type: "string"}}, structure: serviceStructure["aws_lambda_function"]},
 	"aws_sqs_queue":       {inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: queueTriggers, lacks: failedMessages},
-	"aws_s3_bucket":       {lacks: bucketEvents},
+	"aws_s3_bucket":       {writes: []string{bucketEncryption}, structure: bucket, lacks: bucketEvents},
 	"aws_dynamodb_table": {
 		inputs:      []requiredInput{{Arg: "name", Type: "string"}, {Arg: "hash_key", Type: "string"}, {Arg: "billing_mode", Type: "string"}},
 		blockInputs: map[string][]requiredInput{"attribute": {{Arg: "name", Shares: "hash_key"}, {Arg: "type", Type: "string"}}},
@@ -142,6 +163,40 @@ var emitters = map[string]emitter{
 	"aws_db_subnet_group":          {structure: serviceStructure["aws_db_subnet_group"]},
 	"aws_elasticache_subnet_group": {inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: serviceStructure["aws_elasticache_subnet_group"]},
 	"aws_iam_role":                 {rawArgs: []string{"assume_role_policy"}, structure: serviceStructure["aws_iam_role"], leaveOut: roleWithoutUsers, lacks: roleNeeds},
+
+	"aws_elasticache_replication_group": {
+		inputs:    []requiredInput{{Arg: "replication_group_id", Type: "string"}},
+		rawArgs:   []string{"multi_az_enabled"},
+		structure: cache,
+		leaveOut:  serverlessCache,
+		sizing:    map[string]string{"cache_node_type": "node_type", "count": "num_cache_clusters"},
+	},
+	clusterService: {
+		inputs:    []requiredInput{{Arg: "name", Type: "string"}},
+		writes:    []string{secretsEncryption},
+		structure: kubernetesCluster,
+		leaveOut:  clusterOutside,
+		sizing:    map[string]string{"instance_type": inAnnotation, "count": inAnnotation, "task_cpu": inAnnotation, "task_memory": inAnnotation},
+	},
+	firewallService: {writes: []string{defaultAction}, structure: webFirewall, lacks: firewallRules},
+	"aws_sns_topic": {lacks: subscriptions},
+
+	// Services that the provider data does not map (named.go, streams.go, devices.go).
+	"aws_secretsmanager_secret": {node: core.NodeTypeIdentity, lacks: secretValue},
+	"aws_cognito_user_pool":     {node: core.NodeTypeIdentity, inputs: []requiredInput{{Arg: "name", Type: "string"}}, lacks: signIns},
+	"aws_service:athena":        {node: core.NodeTypeExternalDependency, resource: "aws_athena_workgroup", inputs: []requiredInput{{Arg: "name", Type: "string"}}, lacks: queryResults},
+	streamService: {
+		node:        core.NodeTypeQueueStream,
+		inputs:      []requiredInput{{Arg: "name", Type: "string"}},
+		blockInputs: map[string][]requiredInput{"stream_mode_details": {{Arg: "stream_mode", Type: "string"}}},
+		writes:      []string{bucketEncryption},
+		structure:   dataStream,
+		lacks:       (*structCtx).passedOn,
+	},
+	deliveryService:                      {node: core.NodeTypeQueueStream, inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: delivery, leaveOut: deliversElsewhere},
+	"aws_kinesisanalyticsv2_application": {node: core.NodeTypeCompute, inputs: []requiredInput{{Arg: "name", Type: "string"}, {Arg: "runtime_environment", Type: "string"}}, structure: flink, lacks: flinkNeeds},
+	"aws_cloudwatch_event_bus":           {node: core.NodeTypeQueueStream, inputs: []requiredInput{{Arg: "name", Type: "string"}}, lacks: eventRules},
+	iotService:                           {node: core.NodeTypeExternalDependency, resource: topicRule, inputs: []requiredInput{{Arg: "name", Type: "string"}}, structure: deviceMessages, leaveOut: devicesWithoutRule, lacks: devices},
 }
 
 // Generate builds the bundle for doc. registry is the provider mapping registry the
@@ -184,9 +239,9 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 	edges := append([]core.CanvasEdge(nil), doc.Edges...)
 	sort.Slice(edges, func(i, j int) bool { return edges[i].ID < edges[j].ID })
 	main, vars := hclwrite.NewEmptyFile(), hclwrite.NewEmptyFile()
-	sc := &structCtx{registry: registry, addrs: b.Addresses, nodes: byID, edges: edges, main: main.Body(), vars: vars.Body(), declared: map[string]string{}, derived: map[string]map[string]string{}, severalVPCs: map[string]string{}}
+	sc := &structCtx{registry: registry, addrs: b.Addresses, nodes: byID, edges: edges, main: main.Body(), vars: vars.Body(), declared: map[string]string{}, derived: map[string]map[string]string{}, wrote: map[string]map[string]map[string]string{}, beside: map[string][]string{}, by: map[string]string{}, readsBack: map[string][]string{}, severalVPCs: map[string]string{}}
 	b.SeveralVPCs = sc.severalVPCs
-	for _, n := range nodes {
+	plans := func(n core.CanvasNode) (nodePlan, string) {
 		p, reason := planNode(n, registry, byID)
 		if leaveOut := emitters[n.ServiceID].leaveOut; reason == "" && leaveOut != nil {
 			reason = leaveOut(sc, n)
@@ -197,16 +252,21 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		if reason == "" && n.Sizing["region"] != "" && len(regions) > 1 {
 			reason = "the design uses more than one region, and Preflight cannot write yet that this part is in " + n.Sizing["region"]
 		}
+		return p, reason
+	}
+	sc.canWrite = func(id string) bool { _, reason := plans(byID[id]); return reason == "" }
+	for _, n := range nodes {
+		p, reason := plans(n)
 		if reason != "" {
 			unsupported[n.ID] = &Unsupported{NodeID: n.ID, ServiceID: n.ServiceID, Reason: reason}
 			continue
 		}
-		name := resourceName(n.ID, n.ServiceID)
-		for base, i := name, 2; usedNames[n.ServiceID+"."+name]; i++ {
+		typ, name := resourceType(n.ServiceID), resourceName(n.ID, n.ServiceID)
+		for base, i := name, 2; usedNames[typ+"."+name]; i++ {
 			name = fmt.Sprintf("%s_%d", base, i)
 		}
-		usedNames[n.ServiceID+"."+name] = true
-		addr := n.ServiceID + "." + name
+		usedNames[typ+"."+name] = true
+		addr := typ + "." + name
 		b.Addresses[n.ID] = addr
 		plan = append(plan, planned{node: n, addr: addr, name: name, args: p.args, design: p.design,
 			settings: p.settings, annotatedSettings: p.annotatedSettings, sizing: p.sizing, annotatedSizing: p.annotatedSizing, contradicts: p.contradicts, notTaken: p.notTaken, emitter: emitters[n.ServiceID]})
@@ -238,14 +298,15 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 	}
 
 	// main.tf — one resource per generated node, preceded by its node-ID comment.
-	services := map[string]bool{}
 	for i, p := range plan {
-		services[p.node.ServiceID], sc.writing = true, p.node
+		typ := typeOf(p.addr)
+		sc.writing = p.node
 		if i > 0 {
 			main.Body().AppendNewline()
 		}
 		main.Body().AppendUnstructuredTokens(hclwrite.Tokens{{Type: hclsyntax.TokenComment, Bytes: []byte(nodeMarker + commentSafe(p.node.ID) + "\n" + labelComment(p.node))}})
-		res := main.Body().AppendNewBlock("resource", []string{p.node.ServiceID, p.name}).Body()
+		res := main.Body().AppendNewBlock("resource", []string{typ, p.name}).Body()
+		startName(res, typ, p.name)
 		for _, in := range p.emitter.inputs {
 			// A required argument the design states is written by emitArguments instead.
 			if contains(p.emitter.rawArgs, in.Arg) && p.node.Capability[in.Arg] != "" {
@@ -306,15 +367,33 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		if derived := sc.derived[p.node.ID]; len(derived) > 0 {
 			val["derived"] = stringMap(derived)
 		}
+		if p.emitter.node != "" {
+			val["service"] = cty.StringVal(p.node.ServiceID)
+		}
+		if wrote := sc.wrote[p.node.ID]; len(wrote) > 0 {
+			as := map[string]cty.Value{}
+			for stated, arguments := range wrote {
+				as[stated] = stringMap(arguments)
+			}
+			val["wrote"] = cty.ObjectVal(as)
+		}
+		if beside := sc.beside[p.node.ID]; len(beside) > 0 {
+			val["beside"] = stringList(beside)
+		}
 		for key, stated := range map[string]map[string]string{"settings": p.annotatedSettings, "sizing": p.annotatedSizing} {
 			if len(stated) == 0 {
 				continue
 			}
 			list := make([]cty.Value, 0, len(stated))
 			for _, k := range sortedKeys(stated) {
+				if key == "sizing" && contains(sc.readsBack[p.node.ID], k) {
+					continue
+				}
 				list = append(list, cty.ObjectVal(map[string]cty.Value{"key": cty.StringVal(k), "value": cty.StringVal(stated[k])}))
 			}
-			val[key] = cty.TupleVal(list)
+			if len(list) > 0 {
+				val[key] = cty.TupleVal(list)
+			}
 		}
 		nodeVals[p.addr] = cty.ObjectVal(val)
 	}
@@ -326,6 +405,9 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 		}
 		if e.Purpose != "" {
 			val["purpose"] = cty.StringVal(string(e.Purpose))
+		}
+		if by := sc.by[e.ID]; by != "" {
+			val["by"] = cty.StringVal(by)
 		}
 		edgeVals = append(edgeVals, cty.ObjectVal(val))
 	}
@@ -352,7 +434,7 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 
 	refs := make([]outputRef, 0, len(plan))
 	for _, p := range plan {
-		refs = append(refs, outputRef{typ: p.node.ServiceID, name: p.name})
+		refs = append(refs, outputRef{typ: typeOf(p.addr), name: p.name})
 	}
 	if out := outputsTF(refs); out != nil {
 		b.Files["outputs.tf"] = finish(out)
@@ -360,7 +442,7 @@ func Generate(doc core.CanvasDocument, registry providers.Registry) (Bundle, err
 	b.Files["main.tf"] = finish(main.Bytes())
 	b.Files["preflight.tf"] = finish(pf.Bytes())
 	b.Files["variables.tf"] = finish(vars.Bytes())
-	b.Files["providers.tf"] = finish([]byte(providersTF(services)))
+	b.Files["providers.tf"] = finish([]byte(providersTF(calledServices(main.Body()))))
 	return b, nil
 }
 
@@ -376,6 +458,11 @@ var outputAttrs = map[string][]string{
 	"aws_lambda_function": {"function_name"},
 	"aws_lb":              {"dns_name"},
 	"aws_rds_cluster":     {"endpoint", "port"},
+
+	"aws_sns_topic":             {"arn"},
+	streamService:               {"name"},
+	"aws_cloudwatch_event_bus":  {"name"},
+	"aws_secretsmanager_secret": {"name"},
 }
 
 // outputRef is one resource that gets outputs: its type and its resource name.
@@ -431,7 +518,8 @@ type nodePlan struct {
 	contradicts, notTaken []string
 }
 
-const notWritten = "Preflight cannot write Terraform for this service yet"
+// NotWritten is the reason for a service that no emitter knows. Every other reason is about how the design is drawn.
+const NotWritten = "Preflight cannot write Terraform for this service yet"
 
 // planNode decides whether n can be generated and, if so, which real arguments and
 // design annotations carry its capability values. A non-empty reason means it cannot.
@@ -439,19 +527,23 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 	if n.ServiceID == "" {
 		return nodePlan{}, "no AWS service has been chosen for it, so there is nothing to write"
 	}
+	em, written := emitters[n.ServiceID]
 	mapping, ok := registry.Lookup(n.ServiceID)
-	if !ok {
-		return nodePlan{}, notWritten
+	switch {
+	case ok:
+	case written && em.node != "":
+		mapping = providers.ResourceMapping{NodeType: em.node}
+	default:
+		return nodePlan{}, NotWritten
 	}
 	if mapping.IsEdgeMapping() || mapping.IngestOnly {
-		return nodePlan{}, notWritten
+		return nodePlan{}, NotWritten
 	}
 	if mapping.NodeType != n.Type {
 		return nodePlan{}, "it is drawn as another kind of part (" + words(string(n.Type)) + ") than the AWS service chosen for it (" + words(string(mapping.NodeType)) + ")"
 	}
-	em, ok := emitters[n.ServiceID]
-	if !ok {
-		return nodePlan{}, notWritten
+	if !written {
+		return nodePlan{}, NotWritten
 	}
 	if f := unemittedFeatures(n, em, mapping); len(f) > 0 {
 		return nodePlan{}, "Preflight cannot write its " + strings.Join(f, ", ") + " yet"
@@ -468,7 +560,7 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 		limit, limited := mapping.SizingLimit(k)
 		switch {
 		case blank(v):
-		case k == "region":
+		case k == "region", arg == inAnnotation:
 			p.annotatedSizing[k] = v
 		case limited && !limit.Accepts(v):
 			p.annotatedSizing[k] = v
@@ -513,6 +605,10 @@ func planNode(n core.CanvasNode, registry providers.Registry, byID map[string]co
 			continue
 		}
 		if named[k] {
+			continue
+		}
+		if contains(em.writes, k) {
+			p.design[k] = v
 			continue
 		}
 		if contains(em.rawArgs, k) {
@@ -719,43 +815,72 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-// floci endpoint keys per resource type, as the AWS provider's endpoints block names them.
-var endpointKey = map[string]string{
-	"aws_route53_record":  "route53",
-	"aws_lambda_function": "lambda",
-	"aws_dynamodb_table":  "dynamodb",
-	"aws_sqs_queue":       "sqs",
-	"aws_s3_bucket":       "s3",
-	// Network primitives are all EC2 API.
-	"aws_vpc":              "ec2",
-	"aws_subnet":           "ec2",
-	"aws_internet_gateway": "ec2",
-	"aws_nat_gateway":      "ec2",
-	"aws_route_table":      "ec2",
-	"aws_security_group":   "ec2",
-	"aws_network_acl":      "ec2",
-	"aws_vpc_endpoint":     "ec2",
+// endpointKeys names the AWS service of a resource type, as the provider's endpoints block does, by how the type
+// starts. The longest start that fits decides. A service that is missing here would be called at its real address
+// while everything else goes to Floci, so a test holds this list against every type that is written.
+var endpointKeys = map[string]string{
+	"aws_athena_":             "athena",
+	"aws_cloudwatch_event_":   "events",
+	"aws_cognito_":            "cognitoidp",
+	"aws_db_":                 "rds",
+	"aws_dynamodb_":           "dynamodb",
+	"aws_eip":                 "ec2",
+	"aws_eks_":                "eks",
+	"aws_elasticache_":        "elasticache",
+	"aws_iam_":                "iam",
+	"aws_instance":            "ec2",
+	"aws_internet_gateway":    "ec2",
+	"aws_iot_":                "iot",
+	"aws_kinesis_":            "kinesis",
+	"aws_kinesis_firehose_":   "firehose",
+	"aws_kinesisanalyticsv2_": "kinesisanalyticsv2",
+	"aws_lambda_":             "lambda",
+	"aws_lb":                  "elbv2",
+	"aws_nat_gateway":         "ec2",
+	"aws_network_acl":         "ec2",
+	"aws_rds_":                "rds",
+	"aws_route53_":            "route53",
+	"aws_route_table":         "ec2",
+	"aws_s3_":                 "s3",
+	"aws_secretsmanager_":     "secretsmanager",
+	"aws_security_group":      "ec2",
+	"aws_sns_":                "sns",
+	"aws_kms_":                "kms",
+	"aws_glue_":               "glue",
+	"aws_sqs_":                "sqs",
+	"aws_subnet":              "ec2",
+	"aws_vpc":                 "ec2",
+	"aws_wafv2_":              "wafv2",
+}
 
-	"aws_lb":                       "elbv2",
-	"aws_db_instance":              "rds",
-	"aws_db_subnet_group":          "rds",
-	"aws_elasticache_subnet_group": "elasticache",
-	"aws_iam_role":                 "iam",
-	"aws_instance":                 "ec2",
-	"aws_rds_cluster":              "rds",
+func endpointOf(typ string) string {
+	start := ""
+	for s := range endpointKeys {
+		if strings.HasPrefix(typ, s) && len(s) > len(start) {
+			start = s
+		}
+	}
+	return endpointKeys[start]
+}
+
+// calledServices is the AWS services the blocks of main call, by their name in the provider's endpoints block.
+func calledServices(main *hclwrite.Body) map[string]bool {
+	called := map[string]bool{}
+	for _, block := range main.Blocks() {
+		if labels := block.Labels(); len(labels) == 2 {
+			if key := endpointOf(labels[0]); key != "" {
+				called[key] = true
+			}
+		}
+	}
+	return called
 }
 
 // providersTF is ADR-008 §6: one provider block, switched by var.preflight_target.
 // Floci credentials are variables, not literals: ADR-007 keeps even dummy credentials
 // out of P1, so PC-165's tfvars (P3) supplies them.
 func providersTF(services map[string]bool) string {
-	var eps []string
-	for _, s := range sortedKeys(services) {
-		if k, ok := endpointKey[s]; ok && !contains(eps, k) {
-			eps = append(eps, k)
-		}
-	}
-	sort.Strings(eps)
+	eps := sortedKeys(services)
 	var sb strings.Builder
 	sb.WriteString(`# Generated by Preflight (ADR-008 §6). Resource code is identical for every target;
 # only this provider block changes with var.preflight_target.

@@ -278,3 +278,63 @@ a zone is lost. So the number is an input. The code spreads the instances over t
 
 **Reading it back:** a security group, a route table or an internet gateway that nothing uses may have no VPC. That makes answers about
 the network unknown (`affects: network`), and no longer answers about zones, which do not depend on it.
+
+## Amendment 2026-12-26: names start with `preflight-`
+
+**Status:** Accepted. Extends §5. `schema` stays `"preflight-bundle/1"`.
+
+**Why:** §5 asks for the name of a resource that needs one. A bucket, a database, a security group, a load balancer, a role and
+the groups around them do not need one: without it the Terraform provider makes up "terraform-" or "tf-lb-" and a number. In a
+list of resources that says nothing about the design or the part.
+
+**Decision:** the code gives these the start of a name, `preflight-` and the name of the part in the code, through the argument
+the provider has for it (`name_prefix`, `bucket_prefix`, `identifier_prefix`, `cluster_identifier_prefix`). The number the
+provider puts after it stays, so a second copy of the design in one account still gets names of its own.
+
+- **The name in the code is used, not the label.** AWS cannot rename most of these. A label is changed freely, and that must
+  not replace a bucket.
+- **A load balancer and a target group get a whole name.** The provider takes at most 6 characters as the start of theirs. The
+  name ends in a code made of what AWS cannot change in one that exists, such as the VPC and the port. So the resource that
+  replaces another has another name, and a new target group can be made before the old one goes.
+  A drawing without a VPC gets a `terraform_data` resource called `copy`. It holds nothing, and its ID is another one in each copy
+  of the design, so the name is made with that.
+- **It is no statement of the design.** No check reads a name.
+
+**Consequence:** code that was exported before this and applied has other names. Applying the new code there **replaces** those
+resources, databases and buckets with it. Someone who has applied such code keeps the old names by leaving these arguments out.
+
+## Amendment 2026-12-26: services the provider data does not map
+
+**Status:** Accepted. Extends §1, §2 and §4. `schema` stays `"preflight-bundle/1"`. The new keys are optional.
+
+**Why:** the generator could write only services that have a mapping in `providers/aws`, and a mapping is what Preflight needs to
+predict how a service fails (ADR-010). A design with Kinesis, Cognito or IoT Core lost those parts in a local build and in the export.
+Writing a resource asks for less: its arguments, and what it needs from the parts beside it.
+
+**Decision:**
+
+- **A service can be written without a mapping.** The generator states its kind of part and its resource type. It is still listed and
+  reviewed as before, and not simulated.
+- **Its annotation says which part it is.** Ingest cannot know that from the resource type. So a node may have three more keys:
+  - `service`: the service, as the canvas names it.
+  - `wrote`: for each stated value, the arguments it was written as. Someone may change such an argument later. Then the statement of
+    the design no longer holds, and it is dropped. Nothing is read out of the new value. A service with a mapping has it too, for a
+    value that none of its arguments gives back: the default action of a web ACL and the encryption of a cluster's secrets.
+  - `beside`: the addresses of resources that belong to this part and are read as a part of it, such as the second rule of IoT Core
+    or the machines of a cluster. They count as known only while the part itself is in the code.
+- **An arrow says which resource stands for it.** An entry of `edges` may have the key `by`, with the address of that resource: the
+  association of a web ACL, a rule of IoT Core, a delivery, or the trigger of a function. The arrow counts as long as the resource is
+  there and refers to both ends, itself or through one that stands for the part, such as a Lambda alias. When a person gives the
+  resource another name, another one of its type that refers to both ends takes its place. When they take it away, the arrow goes too.
+  When they point it elsewhere, the arrow goes. Then it is read for what it says now when its type has a mapping, and listed as not
+  checked when it has none or cannot be read. An arrow without `by` is kept as before.
+- **Without the annotation nothing changes.** In Terraform that Preflight did not write, these types stay outside the vocabulary.
+- **A choice the drawing does not have is an input or is said.** The query of an IoT rule, the version of Flink, the capacity of a
+  stream and the image of a cluster's machines are inputs. The rules of a firewall, the subscribers of a topic, the value of a
+  secret and what an event bus passes on are listed as still needed. So is what AWS passes on only after somebody turns it on, such as
+  the records of a table to a stream.
+- **What has more than one form is left out, with the reason.** A serverless cache, a delivery to anything but a bucket, and a cluster
+  outside every subnet are not written as something else.
+
+**Consequence:** for such a part, a change in the code to an argument that says neither a stated value nor an arrow is not seen when the code is read
+again. That is the price of having no mapping. It goes away for each service that gets one.

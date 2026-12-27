@@ -52,6 +52,9 @@ type Result struct {
 	Insufficient      *InsufficientModel
 	OutOfVocabulary   []OutOfVocabularyResource
 	EdgeOnlyResources []EdgeOnlyResource
+	// Changed are resources that Preflight wrote for an arrow of a drawing and that say something else now. What they say is not
+	// read (Annotations.compare).
+	Changed []OutOfVocabularyResource
 
 	// UnsupportedRoutes is PC-111's own acceptance criterion: every route this
 	// codebase recognizes but doesn't yet model (VPC peering, transit gateway, VPC
@@ -94,6 +97,12 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 			endpointPolicies[m.ServiceEndpoint.PolicyResource.Type] = m.ServiceEndpoint.PolicyResource.Endpoint
 		}
 	}
+
+	annotations, err := parseAnnotations(dir)
+	if err != nil {
+		return Result{}, err
+	}
+	led := annotations.compare(byKey, registry)
 
 	modules := moduleCallsIn(files)
 	var moduleNames []string
@@ -175,6 +184,15 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		}
 		mapping, ok := registry.Lookup(r.Type)
 		if !ok {
+			if n, drawn := annotations.drawnNode(r, registry); drawn {
+				nodes = append(nodes, n)
+				nodeMappings = append(nodeMappings, providers.ResourceMapping{})
+				continue
+			}
+			if annotations.writtenBeside(r.Key(), byKey) && !readForAnother[r.Type] {
+				edgeOnly = append(edgeOnly, EdgeOnlyResource{ResourceType: r.Type, ResourceName: r.Name, Produced: true})
+				continue
+			}
 			oov = append(oov, OutOfVocabularyResource{
 				ResourceType: r.Type, ResourceName: r.Name,
 				SourceFile: r.SourceFile, SourceLine: r.SourceLine, OnlyForATarget: onlyForATarget(r, byKey),
@@ -188,7 +206,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		if mapping.IsEdgeMapping() {
 			edge, ok := buildMappedEdge(r, mapping, byKey, registry)
 			edgeOnly = append(edgeOnly, EdgeOnlyResource{ResourceType: r.Type, ResourceName: r.Name, Produced: ok})
-			if ok {
+			if ok && !annotations.states(r.Key()) {
 				mappedEdges = append(mappedEdges, edge)
 			}
 			continue
@@ -197,11 +215,22 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		nodeMappings = append(nodeMappings, mapping)
 	}
 
+	var changed []OutOfVocabularyResource
+	for _, r := range led {
+		mapping, mapped := registry.Lookup(r.Type)
+		read := slices.ContainsFunc(edgeOnly, func(e EdgeOnlyResource) bool {
+			return e.Produced && e.ResourceType == r.Type && e.ResourceName == r.Name
+		})
+		if !mapped || len(mapping.StatesConnections) == 0 && !read {
+			changed = append(changed, OutOfVocabularyResource{ResourceType: r.Type, ResourceName: r.Name, SourceFile: r.SourceFile, SourceLine: r.SourceLine})
+		}
+	}
+
 	if insufficient := CheckMVG(nodes); insufficient != nil {
 		for _, r := range integrations {
 			edgeOnly = append(edgeOnly, EdgeOnlyResource{ResourceType: r.Type, ResourceName: r.Name})
 		}
-		return Result{Insufficient: insufficient, OutOfVocabulary: oov, EdgeOnlyResources: edgeOnly, Modules: moduleNames}, nil
+		return Result{Insufficient: insufficient, OutOfVocabulary: oov, Changed: changed, EdgeOnlyResources: edgeOnly, Modules: moduleNames}, nil
 	}
 
 	routeEdges, unsupportedRoutes, ownedRouteRefs, routeProducedFor, unmodelledRoutes := buildRouteEdges(parsed, byKey, registry)
@@ -232,12 +261,9 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 	markMainRouteTables(nodes, parsed)
 	mergeEKSNodeGroupSizing(nodes, parsed)
 	mergeClusterInstanceSizing(nodes, parsed)
+	mergeBucketEncryption(nodes, parsed)
 	mergeIAMPolicies(nodes, parsed)
 
-	annotations, err := parseAnnotations(dir)
-	if err != nil {
-		return Result{}, err
-	}
 	addresses := make([]string, len(nodes)) // before the annotations rename them; same order as nodes
 	for i, n := range nodes {
 		addresses[i] = n.ID
@@ -272,7 +298,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 	if err := stampMoreRanges(dir, nodes, addresses, nodeMappings, parsed, byKey); err != nil {
 		return Result{}, err
 	}
-	if err := stampWorkerSubnets(dir, nodes, addresses, nodeMappings, parsed, byKey, registry); err != nil {
+	if err := stampWorkerSubnets(dir, nodes, addresses, nodeMappings, parsed, byKey, registry, annotations); err != nil {
 		return Result{}, err
 	}
 
@@ -287,7 +313,7 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		Nodes:         nodes,
 		Edges:         edges,
 	}
-	return Result{IR: ir, OutOfVocabulary: oov, EdgeOnlyResources: edgeOnly, UnsupportedRoutes: unsupportedRoutes, StatedConnections: stated, Modules: moduleNames}, nil
+	return Result{IR: ir, OutOfVocabulary: oov, Changed: changed, EdgeOnlyResources: edgeOnly, UnsupportedRoutes: unsupportedRoutes, StatedConnections: stated, Modules: moduleNames}, nil
 }
 
 // buildMappedEdge resolves an EdgeMapping's from/to attributes to their referenced

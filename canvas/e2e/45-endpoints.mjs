@@ -297,7 +297,9 @@ const vpc = await drop(page, "network_boundary", "aws_vpc", 60, 420);
 const stage = await page.locator(".canvas-stage").boundingBox(), inVPC = await box(vpc);
 const subnet = await drop(page, "network_boundary", "aws_subnet", inVPC.x - stage.x + 40, inVPC.y - stage.y + 60);
 await select(page, subnet);
-check("the subnet has a range from the server, so nobody types one for the endpoint", /^10\.0\.\d+\.0\/24$/.test(await settings.getByLabel("Address range", { exact: true }).inputValue()));
+const range = settings.getByLabel("Address range", { exact: true });
+for (let i = 0; i < 100 && !(await range.inputValue()); i++) await page.waitForTimeout(100); // it comes with an answer of the server
+check("the subnet has a range from the server, so nobody types one for the endpoint", /^10\.0\.\d+\.0\/24$/.test(await range.inputValue()), await range.inputValue());
 await fit(page);
 await select(page, lonely);
 await endpoint.getByRole("button", { name: "Fill in the rest" }).click();

@@ -22,6 +22,16 @@ const (
 	NodeTypeExternalDependency NodeType = "external_dependency"
 )
 
+// Known reports whether t is one of the node types.
+func (t NodeType) Known() bool {
+	switch t {
+	case NodeTypeCompute, NodeTypeContainerWorkload, NodeTypeManagedDatabase, NodeTypeCache, NodeTypeLoadBalancer, NodeTypeQueueStream,
+		NodeTypeObjectStore, NodeTypeDNS, NodeTypeNetworkBoundary, NodeTypeIdentity, NodeTypeExternalDependency:
+		return true
+	}
+	return false
+}
+
 // EdgeType is the canonical edge vocabulary (PRD §4), verbatim.
 type EdgeType string
 

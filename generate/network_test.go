@@ -33,7 +33,7 @@ func TestGenerate_NetworkTemplates_Partial(t *testing.T) {
 		unsupported []string
 	}{
 		{"simple-aws-network", 22, nil},
-		{"three-tier-vpc", 22, []string{"aws_eks_cluster.app", "aws_elasticache_replication_group.cache"}},
+		{"three-tier-vpc", 24, nil},
 	} {
 		t.Run(tc.template, func(t *testing.T) {
 			tpl, err := templates.Load(tc.template)

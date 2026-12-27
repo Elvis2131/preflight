@@ -214,7 +214,7 @@ func TestLab_FlociBoundToLoopback(t *testing.T) {
 	}
 	// Without these, Floci asks for a Docker it does not have, for 15 seconds each time: at its start, and for every VPC,
 	// instance and database.
-	for _, setting := range []string{"-e FLOCI_SERVICES_ECS_MOCK=true", "-e FLOCI_SERVICES_EC2_MOCK=true", "-e FLOCI_SERVICES_RDS_MOCK=true"} {
+	for _, setting := range []string{"-e FLOCI_SERVICES_ECS_MOCK=true", "-e FLOCI_SERVICES_EC2_MOCK=true", "-e FLOCI_SERVICES_RDS_MOCK=true", "-e FLOCI_SERVICES_EKS_MOCK=true"} {
 		if !strings.Contains(joined, setting) {
 			t.Errorf("docker run = %q; want %s", joined, setting)
 		}

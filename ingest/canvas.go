@@ -66,26 +66,7 @@ func buildCanvasNodesAndEdges(doc core.CanvasDocument, registry providers.Regist
 
 	nodes := make([]core.Node, 0, len(doc.Nodes))
 	for _, n := range doc.Nodes {
-		nodes = append(nodes, core.Node{
-			ID:             n.ID,
-			Type:           n.Type,
-			Resolution:     core.ResolutionKnown,
-			Capability:     withCanvasFailover(buildCanvasCapability(n.Capability), n, registry),
-			Service:        canvasService(n, registry, prov),
-			Sizing:         buildCanvasSizing(n.Sizing),
-			IAMTrustPolicy: trustPolicy(n.ID, n.Capability[trustPolicyArgument], prov),
-			RawAttributes: withCanvasNACLRules(
-				withCanvasPlacement(
-					withCanvasSecurityGroupRules(
-						resolveCanvasCapabilityLevel(canvasCapabilityToRawAttributes(n.Capability), registry, n),
-						n.SecurityGroupRules,
-					),
-					n,
-				),
-				n.NACLRules,
-			),
-			Provenance: prov,
-		})
+		nodes = append(nodes, fromCanvas(n, registry, prov))
 	}
 
 	edges := make([]core.Edge, 0, len(doc.Edges))
@@ -112,6 +93,30 @@ func buildCanvasNodesAndEdges(doc core.CanvasDocument, registry providers.Regist
 	stampCanvasNACLsWithoutRules(nodes, doc)
 
 	return nodes, edges
+}
+
+// fromCanvas is one drawn part as a node.
+func fromCanvas(n core.CanvasNode, registry providers.Registry, prov core.Provenance) core.Node {
+	return core.Node{
+		ID:             n.ID,
+		Type:           n.Type,
+		Resolution:     core.ResolutionKnown,
+		Capability:     withCanvasFailover(buildCanvasCapability(n.Capability), n, registry),
+		Service:        canvasService(n, registry, prov),
+		Sizing:         buildCanvasSizing(n.Sizing),
+		IAMTrustPolicy: trustPolicy(n.ID, n.Capability[trustPolicyArgument], prov),
+		RawAttributes: withCanvasNACLRules(
+			withCanvasPlacement(
+				withCanvasSecurityGroupRules(
+					resolveCanvasCapabilityLevel(canvasCapabilityToRawAttributes(n.Capability), registry, n),
+					n.SecurityGroupRules,
+				),
+				n,
+			),
+			n.NACLRules,
+		),
+		Provenance: prov,
+	}
 }
 
 func IngestCanvas(doc core.CanvasDocument, registry providers.Registry, versionNumber int) (Result, error) {

@@ -1219,6 +1219,7 @@ export interface Timeline {
   notices: string[];
   hasEnvironment: boolean;
   notBuilt?: string[]; // services of the design that are not part of the local environment
+  notBuiltWhy?: Record<string, string>; // the reason for each, by its id
 }
 
 export interface LocalView { runnerAvailable: boolean; active: boolean; timeline: Timeline }

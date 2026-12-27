@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -60,6 +61,9 @@ func resource(b generate.Bundle, address string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
+// madeUpName is the argument with the name of a resource, which names_test.go is about.
+var madeUpName = regexp.MustCompile(`\b(name|\w+_prefix) = "preflight-[^"$]*("|\$\{substr\(md5\(.*?\), 0, 6\)\}") `)
+
 func reasons(list []generate.Unsupported) map[string]string {
 	out := map[string]string{}
 	for _, u := range list {
@@ -92,7 +96,7 @@ func TestGenerate_WebTiers(t *testing.T) {
 		"aws_lb_target_group_attachment.load_balancer_13_compute_18": `target_group_arn = aws_lb_target_group.load_balancer_13.arn target_id = aws_instance.compute_18.id`,
 		"aws_rds_cluster_instance.managed_database_19":               `count = var.aws_rds_cluster_managed_database_19_instance_count cluster_identifier = aws_rds_cluster.managed_database_19.id engine = aws_rds_cluster.managed_database_19.engine instance_class = var.aws_rds_cluster_managed_database_19_instance_class db_subnet_group_name = aws_rds_cluster.managed_database_19.db_subnet_group_name availability_zone = element([aws_subnet.network_boundary_7.availability_zone, aws_subnet.network_boundary_11.availability_zone], count.index)`,
 	} {
-		if got := resource(b, address); got != want {
+		if got := madeUpName.ReplaceAllString(resource(b, address), ""); got != want {
 			t.Errorf("%s:\n got %s\nwant %s", address, got, want)
 		}
 	}

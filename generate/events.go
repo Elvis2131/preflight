@@ -22,18 +22,27 @@ func (c *structCtx) startsFunction(n core.CanvasNode, e core.CanvasEdge) bool {
 // configure your queue with the appropriate settings, then create a Lambda event source mapping." (AWS Lambda Developer Guide,
 // services-sqs-configure.html, fetched 2026-12-26) A server or a container asks for its messages itself.
 func queueTriggers(c *structCtx, n core.CanvasNode, _ string, _ *hclwrite.Body) {
+	c.triggers(n, func(*hclwrite.Body) {})
+}
+
+// triggers writes an event source mapping for each function that n starts, with what more adds to it. It reports whether it wrote one.
+func (c *structCtx) triggers(n core.CanvasNode, more func(*hclwrite.Body)) (written bool) {
 	for _, e := range c.edges {
 		if !c.startsFunction(n, e) || c.addrs[e.To] == "" {
 			continue
 		}
 		addr, isNew := c.companionFor("aws_lambda_event_source_mapping", n.ID, e.To)
+		c.by[e.ID] = addr
 		if !isNew {
 			continue
 		}
+		written = true
 		m := c.companionAt(addr)
 		m.SetAttributeTraversal("event_source_arn", attrRef(c.addrs[n.ID], "arn"))
 		m.SetAttributeTraversal("function_name", attrRef(c.addrs[e.To], "arn"))
+		more(m)
 	}
+	return written
 }
 
 // tableEvents says which functions a table is drawn to start. "If you enable DynamoDB Streams on a table, you can associate the
@@ -46,10 +55,32 @@ func tableEvents(c *structCtx, n core.CanvasNode) string {
 			told = append(told, c.name(e.To))
 		}
 	}
-	if len(told) == 0 {
+	var parts []string
+	if len(told) > 0 {
+		parts = append(parts, "a stream, and a trigger that hands its changes to "+listOf(told, "and")+". The drawing does not say what the stream holds: the changed item, the item as it was, or both")
+	}
+	if on := c.passedOn(n); on != "" {
+		parts = append(parts, on)
+	}
+	return sentences(parts)
+}
+
+// passedOn names the parts that a table or a stream is drawn to send its records to and that never ask for them. For each of these
+// somebody has to turn that on in AWS (providers/aws/services/dynamodb.yaml and kinesis_data_streams.yaml). A delivery that reads a
+// stream asks for the records itself.
+func (c *structCtx) passedOn(n core.CanvasNode) string {
+	var to []string
+	for _, id := range c.sendsTo(n) {
+		switch t := c.nodes[id]; {
+		case c.addrs[id] == "" || t.ServiceID == deliveryService && n.ServiceID == streamService:
+		case t.Type == core.NodeTypeQueueStream, t.ServiceID == bucketService:
+			to = append(to, id)
+		}
+	}
+	if len(to) == 0 {
 		return ""
 	}
-	return "a stream, and a trigger that hands its changes to " + listOf(told, "and") + ". The drawing does not say what the stream holds: the changed item, the item as it was, or both"
+	return "what passes its records on to " + c.names(to) + ". AWS does that only after it is set up, and the code does not do that"
 }
 
 // failedMessages says which queues a queue is drawn to pass its failing messages to. "Use a redrive policy to specify the

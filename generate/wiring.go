@@ -9,7 +9,7 @@ package generate
 //
 //   - Scoped by edges. An app is told about a resource only if the design has an edge FROM the
 //     app's box TO that resource (depends_on, routes_to, reads/writes or authenticates_via), or
-//     an edge that carries data from a queue, table or database to the app: an arrow shows where
+//     an edge that carries data from a queue, stream, table, bucket, database or secret to the app: an arrow shows where
 //     data goes, and the app asks those for it. Any other edge into the app, or no edge, means no
 //     variable. This is information scoping: all of Floci is reachable on one in-network address,
 //     so it limits what an app is TOLD, not what the network would let it reach.
@@ -101,12 +101,13 @@ var (
 	wireKind = map[string]string{
 		"aws_sqs_queue": "QUEUE", "aws_dynamodb_table": "TABLE", "aws_db_instance": "DB",
 		"aws_lambda_function": "FUNCTION", "aws_lb": "LB", "aws_rds_cluster": "DB", "aws_s3_bucket": "BUCKET",
+		streamService: "STREAM", "aws_sns_topic": "TOPIC", "aws_cloudwatch_event_bus": "BUS", "aws_secretsmanager_secret": "SECRET",
 	}
 	wireField = map[string]string{
-		"url": "URL", "name": "NAME", "address": "HOST", "port": "PORT", "function_name": "NAME", "dns_name": "HOST", "endpoint": "HOST", "bucket": "NAME",
+		"url": "URL", "name": "NAME", "address": "HOST", "port": "PORT", "function_name": "NAME", "dns_name": "HOST", "endpoint": "HOST", "bucket": "NAME", "arn": "ARN",
 	}
 	// askedFor are the kinds an app asks for their data: it opens the connection, whichever way the data goes.
-	askedFor = map[string]bool{"QUEUE": true, "TABLE": true, "DB": true, "BUCKET": true}
+	askedFor = map[string]bool{"QUEUE": true, "TABLE": true, "DB": true, "BUCKET": true, "STREAM": true, "SECRET": true}
 	nonName  = regexp.MustCompile(`[^A-Z0-9]+`)
 )
 
