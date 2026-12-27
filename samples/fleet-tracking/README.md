@@ -9,7 +9,8 @@ It is small on purpose. Python 3.14, no framework, and `boto3` as the only libra
 
 ## Try it
 
-You need Docker, and what Preflight needs to build a design on your computer ([docs/DOCKER.md](../../docs/DOCKER.md)).
+You need Docker, and what Preflight needs to build a design on your computer ([docs/DOCKER.md](../../docs/DOCKER.md)). To see the
+three functions work, start the Floci in [samples/floci](../floci/README.md) first and choose it under **Settings**.
 
 1. In Preflight, start from the template **Fleet tracking platform**.
 2. Press **Use the sample code**. That links the folders here to their boxes, as [preflight.json](preflight.json) says.
@@ -40,8 +41,9 @@ It leaves a vehicle `CHECK-1` with one short trip and one alert behind each time
 `docker logs <container>`.
 
 Whether the three functions are started by their queue or stream depends on your Floci: it can only run functions when it may
-start containers. Preflight says after the build whether it can. If not, their code runs as a container that nobody calls. The
-map and the trips then still work, and `fleet check` reports the stored position, the alerts and the commands as `MISSING`.
+start containers. The one that Preflight starts may not. [samples/floci](../floci/README.md) sets up one that can, and Preflight
+says after the build whether it did. If not, their code runs as a container that nobody calls. The map and the trips then still
+work, and `fleet check` reports the stored position, the alerts and the commands as `MISSING`.
 
 ## The parts
 
@@ -76,8 +78,8 @@ minutes again and take the rest from the table. Commands from before that are no
 - **The rules of IoT Core and of the event bus pass everything on.** The drawing does not say what they select. So commands and
   answers come through the stream as well, the queue for failed telemetry gets a copy of every message, and the alert handler sees
   events that are no alert. The code leaves alone what is not for it.
-- **Nothing is moved to the queues for failed alerts and commands.** The drawing does not say after how many tries that should
-  happen, so an alert or a command that cannot be read is tried again until you empty the queue.
+- **A message goes to the queue for failed ones after three tries.** The drawing does not say how many, so Preflight takes three in
+  the local environment. In the export as code you choose the number.
 - **The database, the live map cache, Location and the staff sign-in are not used.** The database of the local copy is no real
   one, and no load balancer stands in front of the page. So anybody who can open the page can send a command. Its port is open to
   your own computer only.
@@ -90,7 +92,8 @@ The code works without this setting of the triggers. A function then fails for i
 - The position writer fails only when AWS does not answer. The next try skips the positions that were stored. For that long, the
   rest of the shard waits.
 - The alert handler and the command sender fail when a message cannot be read, after they have dealt with the others. The others
-  come again with it. Alerts are not sent again. **Commands are sent again**, until they expire; the vehicles do each one once.
+  come again with it, and after three tries they can end up in the queue for failed ones too, although nothing is wrong with them.
+  Alerts are not sent again. **Commands are sent again**, until they expire; the vehicles do each one once.
 
 With `ReportBatchItemFailures` a function can name the messages that failed, and only those come again. If you switch it on, also
 change the three functions: instead of raising an error they return
@@ -115,7 +118,7 @@ source mapping"
   whole stream, and only the one that took a command shows it before it is sent: keep the live state in the cache that the design has.
 - **People.** Where somebody drives, and how, is personal data. Decide how long you keep it and who may see it. The logs here have no
   positions and no names of vehicles, except the log of the made-up ones.
-- **Running it.** Say after how many tries a message goes to a queue for failed ones, and put an alarm on those queues, on errors of
+- **Running it.** Choose after how many tries a message goes to a queue for failed ones, and put an alarm on those queues, on errors of
   the functions and on how far the readers of the stream are behind. Name the images by digest and scan them.
 
 ## Tests

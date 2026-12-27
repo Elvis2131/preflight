@@ -22,7 +22,7 @@ Draw a cloud architecture, or send in your Terraform. Preflight tests every conn
 - **See what breaks.** Lose a zone, a database or a NAT gateway, and see which connections survive.
 - **Fix it in one press.** Many network faults come with a repair that says what it will do, and can be undone.
 - **Check compliance and cost.** PCI DSS 4 and SOC 2 checks with evidence, and costs from dated AWS price lists.
-- **Run it locally.** Builds the design in a local AWS emulator, with your own app in it.
+- **Run it locally.** Builds the design in a local AWS emulator, with your own app in it. The [fleet tracking sample](samples/fleet-tracking/README.md) has the code for a whole system.
 - **Take it with you.** Export an OpenTofu/Terraform repository, chaos experiments (AWS FIS, Litmus) or a PDF report.
 - **Let an agent use it.** The same engine over HTTP and MCP.
 

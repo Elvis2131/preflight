@@ -61,9 +61,10 @@ services:
     restart: unless-stopped
     depends_on: [floci]
     environment:
+      # The console shows one Region, and Preflight builds in us-east-1.
       AWS_ENDPOINT_URL: http://floci:4566
-      AWS_REGION: ${FLOCI_UI_REGION:-eu-west-1}
-      AWS_DEFAULT_REGION: ${FLOCI_UI_REGION:-eu-west-1}
+      AWS_REGION: ${FLOCI_UI_REGION:-us-east-1}
+      AWS_DEFAULT_REGION: ${FLOCI_UI_REGION:-us-east-1}
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
     ports: ["127.0.0.1:4500:4500"]
