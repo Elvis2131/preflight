@@ -19,7 +19,7 @@ func readyWatch() *traffic.Watch {
 	return w
 }
 
-func send(w *traffic.Watch) {
+func answerWith(w *traffic.Watch) {
 	w.Record(traffic.Call{From: "api", To: "queue", Service: "sqs", Operation: "SendMessage", Items: 1, Status: 200})
 }
 
@@ -60,7 +60,7 @@ func TestTrafficFollowsTheEnvironmentOfASession(t *testing.T) {
 		if !reset(f) || !at(0) {
 			t.Errorf("the first environment: %+v after %v", f, time.Since(began))
 		}
-		send(first)
+		answerWith(first)
 		if f = s.Traffic(t.Context(), "p", f.Next, 10*time.Second); len(f.Frames) != 1 || f.Frames[0].Reset || len(f.Frames[0].Moves) != 1 {
 			t.Errorf("a call: %+v", f)
 		}
@@ -110,7 +110,7 @@ func TestTheTrafficRouteAndItsGuard(t *testing.T) {
 	w := readyWatch()
 	defer w.Close()
 	s.session("p", true).setLive(&LiveEnv{Traffic: w})
-	send(w)
+	answerWith(w)
 	get := func(path, header string) (int, []byte) {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		if header != "" {

@@ -247,7 +247,7 @@ func (r *reader) wants(t *testing.T, node, says string) {
 	}
 }
 
-func call(from, to, service, operation string, reads bool, items int) Call {
+func callOf(from, to, service, operation string, reads bool, items int) Call {
 	return Call{At: time.Now(), From: from, To: to, Service: service, Operation: operation, Resource: to, Reads: reads, Items: items, Status: 200}
 }
 
@@ -265,9 +265,9 @@ func TestCallsAreCountedTogetherInFrames(t *testing.T) {
 		}
 		go func() {
 			for range 100 {
-				w.Record(call("api", "queue", "sqs", "SendMessage", false, 1))
-				w.Record(call("worker", "queue", "sqs", "ReceiveMessage", true, 0)) // finds nothing
-				w.Record(call("api", "table", "dynamodb", "DescribeTable", true, 0))
+				w.Record(callOf("api", "queue", "sqs", "SendMessage", false, 1))
+				w.Record(callOf("worker", "queue", "sqs", "ReceiveMessage", true, 0)) // finds nothing
+				w.Record(callOf("api", "table", "dynamodb", "DescribeTable", true, 0))
 				time.Sleep(10 * time.Millisecond)
 			}
 		}()
@@ -295,7 +295,7 @@ func TestCallsAreCountedTogetherInFrames(t *testing.T) {
 func TestOnlyTheNewestCallsAreKept(t *testing.T) {
 	inBubble(t, design(), func(t *testing.T, w *Watch, l *local) {
 		for i := range 3*keepCalls + 7 {
-			w.Record(call("api", fmt.Sprint(i), "sqs", "ReceiveMessage", true, 0))
+			w.Record(callOf("api", fmt.Sprint(i), "sqs", "ReceiveMessage", true, 0))
 		}
 		if got := w.CallsSince(time.Time{}); len(got) != keepCalls || got[keepCalls-1].To != fmt.Sprint(3*keepCalls+6) {
 			t.Errorf("%d calls, the last %+v", len(got), got[len(got)-1])
@@ -306,11 +306,11 @@ func TestOnlyTheNewestCallsAreKept(t *testing.T) {
 func TestTheArrowOfACall(t *testing.T) {
 	inBubble(t, design(), func(t *testing.T, w *Watch, l *local) {
 		r := follows(w)
-		w.Record(call("api", "table", "dynamodb", "PutItem", false, 1))
-		w.Record(call("api", "table", "dynamodb", "GetItem", true, 1))      // the arrow in the other direction
-		w.Record(call("worker", "queue", "sqs", "ReceiveMessage", true, 2)) // from the queue to the worker
-		w.Record(call("api", "queue", "sqs", "ReceiveMessage", true, 1))    // only one arrow, so that one
-		w.Record(fails(call("fn", "table", "dynamodb", "PutItem", false, 1), 0, "", "reset"))
+		w.Record(callOf("api", "table", "dynamodb", "PutItem", false, 1))
+		w.Record(callOf("api", "table", "dynamodb", "GetItem", true, 1))      // the arrow in the other direction
+		w.Record(callOf("worker", "queue", "sqs", "ReceiveMessage", true, 2)) // from the queue to the worker
+		w.Record(callOf("api", "queue", "sqs", "ReceiveMessage", true, 1))    // only one arrow, so that one
+		w.Record(fails(callOf("fn", "table", "dynamodb", "PutItem", false, 1), 0, "", "reset"))
 		r.read(time.Second)
 		want := map[arrow]Move{{"api", "table"}: {Calls: 1, Items: 1}, {"table", "api"}: {Calls: 1, Items: 1}, {"queue", "worker"}: {Calls: 1, Items: 2},
 			{"api", "queue"}: {Calls: 1, Items: 1}, {"fn", "table"}: {Calls: 1, Failed: 1}}
@@ -320,7 +320,7 @@ func TestTheArrowOfACall(t *testing.T) {
 		if a := r.arrows[arrow{"fn", "table"}]; !a.Failing || a.Last != "PutItem: no answer" {
 			t.Errorf("arrow %+v", a)
 		}
-		w.Record(call("fn", "table", "dynamodb", "PutItem", false, 0)) // it works again
+		w.Record(callOf("fn", "table", "dynamodb", "PutItem", false, 0)) // it works again
 		r.read(time.Second)
 		if a := r.arrows[arrow{"fn", "table"}]; a.Failing || a.Last != "PutItem" || a.Calls != 1 {
 			t.Errorf("arrow %+v", a)
@@ -331,9 +331,9 @@ func TestTheArrowOfACall(t *testing.T) {
 func TestACallWithoutAnArrowIsElsewhere(t *testing.T) {
 	inBubble(t, design(), func(t *testing.T, w *Watch, l *local) {
 		r := follows(w)
-		w.Record(call("api", "other", "sqs", "SendMessage", false, 1))
-		w.Record(call("api", "other", "sqs", "SendMessage", false, 1))
-		w.Record(call("api", "other", "sqs", "ReceiveMessage", true, 0))
+		w.Record(callOf("api", "other", "sqs", "SendMessage", false, 1))
+		w.Record(callOf("api", "other", "sqs", "SendMessage", false, 1))
+		w.Record(callOf("api", "other", "sqs", "ReceiveMessage", true, 0))
 		w.Record(Call{From: "api", Service: "sts", Operation: "GetCallerIdentity", Status: 200})
 		for i := range 9 {
 			w.Record(Call{From: "api", Service: "s3", Operation: "PutObject", Resource: fmt.Sprint("bucket-", 9-i), Items: 1, Status: 200})
@@ -349,15 +349,15 @@ func TestTheStartOfAFunction(t *testing.T) {
 	start := arrow{"stream", "fn"}
 	t.Run("from its log and its calls", func(t *testing.T) {
 		inBubble(t, design(), func(t *testing.T, w *Watch, l *local) {
-			w.Record(call("fn", "table", "dynamodb", "PutItem", false, 1)) // before it is known what runs
+			w.Record(callOf("fn", "table", "dynamodb", "PutItem", false, 1)) // before it is known what runs
 			w.Started(running())
 			r := follows(w)
 			if r.arrows[start].Calls != 1 {
 				t.Errorf("arrow %+v", r.arrows)
 			}
 			time.Sleep(5 * time.Second)
-			w.Record(call("fn", "table", "dynamodb", "PutItem", false, 1))
-			w.Record(call("fn", "table", "dynamodb", "PutItem", false, 1)) // the same start
+			w.Record(callOf("fn", "table", "dynamodb", "PutItem", false, 1))
+			w.Record(callOf("fn", "table", "dynamodb", "PutItem", false, 1)) // the same start
 			r.read(3 * time.Second)
 			l.writes("writer", "3 positions")
 			r.read(3 * time.Second)
@@ -371,7 +371,7 @@ func TestTheStartOfAFunction(t *testing.T) {
 		"nothing starts it":  func(r *Running, _ *core.CanvasDocument, _ *Watch) { r.StartedBy = nil },
 		"no arrow":           func(r *Running, _ *core.CanvasDocument, _ *Watch) { r.StartedBy["fn"] = []string{"other"} },
 		"code calls it, too": func(_ *Running, _ *core.CanvasDocument, w *Watch) {
-			w.Record(call("api", "fn", "lambda", "Invoke", false, 1))
+			w.Record(callOf("api", "fn", "lambda", "Invoke", false, 1))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -381,7 +381,7 @@ func TestTheStartOfAFunction(t *testing.T) {
 				change(&run, &doc, w)
 				w.Started(run)
 				r := follows(w)
-				w.Record(call("fn", "table", "dynamodb", "PutItem", false, 1))
+				w.Record(callOf("fn", "table", "dynamodb", "PutItem", false, 1))
 				l.writes("writer", "ran")
 				r.read(3 * time.Second)
 				for a, m := range r.moves {
@@ -430,7 +430,7 @@ func TestWhatArrivesInAStream(t *testing.T) {
 			r.read(500 * time.Millisecond)
 			arrives(l, 3) // two are of a call that is noted only after the next look
 			r.read(700 * time.Millisecond)
-			w.Record(call("api", "stream", "kinesis", "PutRecords", false, 2))
+			w.Record(callOf("api", "stream", "kinesis", "PutRecords", false, 2))
 			r.read(3 * time.Second)
 			w.Record(Call{To: "stream", Service: "kinesis", Operation: "PutRecord", Items: 1, Status: 200}) // of a test
 			arrives(l, 1)
@@ -477,7 +477,7 @@ func TestAProblemOfAFunctionComesAndGoes(t *testing.T) {
 			t.Errorf("%d frames more, and nothing changed: %+v", len(r.frames)-frames, r.frames[frames:])
 		}
 		// It fails again, some time after its first call works.
-		w.Record(call("fn", "table", "dynamodb", "PutItem", false, 1))
+		w.Record(callOf("fn", "table", "dynamodb", "PutItem", false, 1))
 		l.writes("writer", "[ERROR] KeyError: 'lat'")
 		r.read(5 * time.Second)
 		r.wants(t, "fn", "Writer failed: KeyError: 'lat'")
@@ -497,7 +497,7 @@ func TestAProblemOfAServiceIsOverWhenTheSameCallWorks(t *testing.T) {
 	inBubble(t, design(), func(t *testing.T, w *Watch, l *local) {
 		w.Started(running())
 		r := follows(w)
-		put := func() Call { return call("api", "table", "dynamodb", "PutItem", false, 1) }
+		put := func() Call { return callOf("api", "table", "dynamodb", "PutItem", false, 1) }
 		w.Record(fails(put(), 500, "InternalServerError", "disk"))
 		r.read(time.Second)
 		r.wants(t, "table", "Orders could not do the call PutItem of Orders API: InternalServerError: disk")
@@ -505,7 +505,7 @@ func TestAProblemOfAServiceIsOverWhenTheSameCallWorks(t *testing.T) {
 		if p := r.parts["table"].Problem; p.SeenBy != "api" {
 			t.Errorf("problem %+v", p)
 		}
-		w.Record(call("api", "queue", "sqs", "SendMessage", false, 1))
+		w.Record(callOf("api", "queue", "sqs", "SendMessage", false, 1))
 		r.read(5 * time.Second)
 		if r.says("table") == "" {
 			t.Error("another call cannot show that it works")
@@ -535,7 +535,7 @@ func TestAProgramThatEnds(t *testing.T) {
 		if w.Stopped(t.Context(), "worker") != nil {
 			t.Error("it runs")
 		}
-		w.Record(call("worker", "queue", "sqs", "ReceiveMessage", true, 1))
+		w.Record(callOf("worker", "queue", "sqs", "ReceiveMessage", true, 1))
 		r.read(5 * time.Second)
 		r.wants(t, "worker", "")
 	})
@@ -551,12 +551,12 @@ func TestTheLogOfAProgram(t *testing.T) {
 		l.prints("c-worker", "\x1b[31mpanic: assignment to entry in nil map\x1b[0m\n\ngoroutine 1 [running]:")
 		r.read(5 * time.Second)
 		r.wants(t, "worker", "Worker failed: panic: assignment to entry in nil map")
-		w.Record(call("worker", "queue", "sqs", "ReceiveMessage", true, 0)) // it only looks for work
+		w.Record(callOf("worker", "queue", "sqs", "ReceiveMessage", true, 0)) // it only looks for work
 		r.read(5 * time.Second)
 		if r.says("worker") == "" {
 			t.Error("a poll that finds nothing shows nothing")
 		}
-		w.Record(call("worker", "queue", "sqs", "ReceiveMessage", true, 1))
+		w.Record(callOf("worker", "queue", "sqs", "ReceiveMessage", true, 1))
 		r.read(5 * time.Second)
 		r.wants(t, "worker", "")
 	})
@@ -587,16 +587,16 @@ func TestRequestsOverTheLinkOfAnApp(t *testing.T) {
 		r.read(3 * time.Second)
 		r.wants(t, "api", "")
 		// What failed on the way to an answer was dealt with; what fails without one is the cause.
-		w.Record(fails(call("api", "table", "dynamodb", "GetItem", true, 1), 400, "ResourceNotFoundException", ""))
+		w.Record(fails(callOf("api", "table", "dynamodb", "GetItem", true, 1), 400, "ResourceNotFoundException", ""))
 		w.Request("api", 200, 5)
 		r.read(3 * time.Second)
 		r.wants(t, "api", "")
-		w.Record(fails(call("api", "table", "dynamodb", "GetItem", true, 1), 0, "", "connection reset"))
+		w.Record(fails(callOf("api", "table", "dynamodb", "GetItem", true, 1), 0, "", "connection reset"))
 		w.Request("api", 0, 5)
 		r.read(3 * time.Second)
 		r.wants(t, "api", "")
 		r.wants(t, "table", "Orders did not answer the call GetItem of Orders API: connection reset")
-		w.Record(call("api", "table", "dynamodb", "GetItem", true, 1))
+		w.Record(callOf("api", "table", "dynamodb", "GetItem", true, 1))
 		w.Request("api", 200, 5)
 		w.Request("worker", 0, 12)
 		r.read(3 * time.Second)
@@ -612,7 +612,7 @@ func TestAReaderWhoIsBehind(t *testing.T) {
 		begin := r.next
 		send := func(n int) {
 			for range n {
-				w.Record(call("api", "queue", "sqs", "SendMessage", false, 1))
+				w.Record(callOf("api", "queue", "sqs", "SendMessage", false, 1))
 				time.Sleep(2 * FrameEvery)
 			}
 		}
@@ -673,7 +673,7 @@ func TestReadersAreWoken(t *testing.T) {
 			t.Errorf("closed: %+v after %v", f, time.Since(began))
 		}
 		w.Close()
-		w.Record(call("api", "queue", "sqs", "SendMessage", false, 1))
+		w.Record(callOf("api", "queue", "sqs", "SendMessage", false, 1))
 		w.Request("api", 500, 1)
 		w.Show(TestState{})
 		w.Started(running())
@@ -686,7 +686,7 @@ func TestReadersAreWoken(t *testing.T) {
 func TestNobodyLooksWithoutAReader(t *testing.T) {
 	inBubble(t, design(), func(t *testing.T, w *Watch, l *local) {
 		w.Started(running())
-		w.Record(call("fn", "table", "dynamodb", "PutItem", false, 1))
+		w.Record(callOf("fn", "table", "dynamodb", "PutItem", false, 1))
 		w.Request("api", 500, 1)
 		time.Sleep(time.Minute)
 		if d, a := l.work(); d+a != 0 {

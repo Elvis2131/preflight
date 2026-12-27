@@ -306,6 +306,11 @@ func (l *LiveEnv) test(in journeyrun.Input, j JourneyRun) (journeyrun.Input, err
 		if api.target == "" && api.typ != typeIoT { // IoT Core has no name: there is one in every account
 			in.NoEntry = name + " is not in the local environment, so nothing was sent into it."
 		}
+		if l.Traffic != nil && api.typ == typeStream {
+			api.sent = func(began time.Time, taken int) {
+				l.Traffic.Record(traffic.Call{At: began, To: entry, Service: "kinesis", Operation: "PutRecord", Resource: api.target, Items: taken, Status: http.StatusOK})
+			}
+		}
 	case !function && !container:
 		in.NoEntry = name + " does not run in the local environment, so nothing was sent to it."
 	default:

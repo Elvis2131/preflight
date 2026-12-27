@@ -3,7 +3,8 @@
 //
 // How it works without touching the app: a Toxiproxy container sits on the run's private network
 // under the alias the apps already use for the local AWS ("floci"); the real Floci is reachable to
-// it under another alias. The apps' environment is unchanged, so they cannot know. A fault is a
+// it under another alias, or through the recorder of the calls (validate/traffic). The apps'
+// environment is the same with a fault and without one, so they cannot know. A fault is a
 // Toxiproxy "toxic" added to that one proxy, driven with the toxiproxy-cli in the container
 // (docker exec): nothing is published on the host.
 //
@@ -177,8 +178,9 @@ func (i *Injector) Apply(ctx context.Context, f Fault) (remove func(), err error
 		defer cancel()
 		_, _ = i.cli(bg, "toxic", "delete", "--toxicName", toxicName, ProxyName)
 		if wasDisabled || f.Kind == Cut {
-			// toggling twice would disable again: only enable if it is disabled now
-			if out, _ := i.cli(bg, "inspect", ProxyName); strings.Contains(out, "disabled") {
+			// toggling twice would disable again: only enable if it is disabled now. `inspect` says nothing at all of a proxy
+			// without toxics when no terminal reads it (Toxiproxy 2.9.0), and there is only this one proxy to list.
+			if out, _ := i.cli(bg, "list"); strings.Contains(out, "disabled") {
 				_, _ = i.cli(bg, "toggle", ProxyName)
 			}
 		}

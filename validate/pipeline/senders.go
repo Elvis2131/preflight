@@ -136,6 +136,9 @@ type testSender struct {
 	target           string // how the API names it: the URL of a queue, the name or ARN of anything else, or "" for IoT Core
 	function         string // the name of the function that is called in place of that
 	front            string // the service in front of that function on the path (events.go)
+	// sent hears how many messages were taken. The watch has to know who put them there: it counts what arrives in a stream, and would
+	// take them for traffic over the arrow into it.
+	sent func(began time.Time, taken int)
 }
 
 var _ journeyrun.Sender = testSender{}
@@ -146,7 +149,15 @@ func (s testSender) Send(ctx context.Context, _ string, r journeyrun.Request) (a
 	if s.function != "" {
 		return s.callFunction(ctx, r)
 	}
+	defer func() {
+		if s.sent != nil && a.Taken > 0 {
+			s.sent(began, a.Taken)
+		}
+	}()
 	values := &filler{}
+	if s.typ == typeStream { // one key for all: only the records of one key stay in order
+		r.Topic = cmp.Or(values.next()(r.Topic), newUUID())
+	}
 	for _, m := range messagesOf(r) {
 		fill := values.next()
 		no, status, err := s.put(ctx, fill(m), fill(r.Topic), fill(r.Source))
@@ -181,7 +192,7 @@ func (s testSender) put(ctx context.Context, message, topic, source string) (no 
 		_, no, status, err = post("iotdata", "/topics/"+url.PathEscape(topic), http.Header{"Content-Type": {"application/octet-stream"}}, []byte(message))
 	case typeStream:
 		_, no, status, err = post("kinesis", "/", asJSON("1.1", "Kinesis_20131202.PutRecord"),
-			body(map[string]any{"StreamName": s.target, "Data": []byte(message), "PartitionKey": cmp.Or(topic, newUUID())}))
+			body(map[string]any{"StreamName": s.target, "Data": []byte(message), "PartitionKey": topic}))
 	case typeQueue:
 		in := map[string]any{"QueueUrl": s.target, "MessageBody": message}
 		s.inOrder(in, topic)

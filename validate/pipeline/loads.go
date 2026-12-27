@@ -72,7 +72,7 @@ func (s *Service) StartLoad(ctx context.Context, id string, req LoadRequest) (st
 	}
 	reg := ss.loads
 	ss.mu.Unlock()
-	return reg.Begin(ctx, loadtest.Deps{Runner: rr, Network: live.Network, RunID: live.RunID, Image: req.K6Image}, req.NodeID, req.Plan, container, req.Plan.Request.Port, req.Pattern, req.DeclaredConnectionLimit)
+	return reg.Begin(ctx, loadtest.Deps{Runner: rr, Network: live.Network, RunID: live.RunID, Image: req.K6Image, AWSPort: live.AWSPort[req.NodeID]}, req.NodeID, req.Plan, container, req.Plan.Request.Port, req.Pattern, req.DeclaredConnectionLimit)
 }
 
 // LoadState returns a load test as it stands.

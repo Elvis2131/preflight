@@ -3,6 +3,7 @@ package loadtest
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -69,6 +70,8 @@ type Deps struct {
 	// again here (ValidImage) before anything is started.
 	Image string
 	Env   []string
+	// AWSPort is the port at which the app finds the local AWS, for counting its connections; 0 means 4566.
+	AWSPort int
 	// Poll is how often resources are sampled; 0 means 2 s.
 	Poll time.Duration
 }
@@ -303,7 +306,7 @@ func (l *Live) sampleResources(ctx context.Context, d Deps, gen string, _ int) {
 			}
 			var tcp bytes.Buffer
 			_ = d.Runner.Run(ctx, "", d.Env, &tcp, d.DockerBin, "exec", d.App, "sh", "-c", "cat /proc/net/tcp /proc/net/tcp6 2>/dev/null")
-			l.agg.AddConnections(int(time.Since(started).Seconds()), CountConnections(tcp.String(), 4566))
+			l.agg.AddConnections(int(time.Since(started).Seconds()), CountConnections(tcp.String(), cmp.Or(d.AWSPort, 4566)))
 		}
 	}()
 	t := time.NewTicker(d.Poll)
