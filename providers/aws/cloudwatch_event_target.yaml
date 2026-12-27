@@ -3,6 +3,7 @@ resource_type: aws_cloudwatch_event_target
 states_connections:
   - from:
       attribute: event_bus_name
+      through: {aws_cloudwatch_event_rule: event_bus_name}
       service: {id: aws_cloudwatch_event_bus, name: the default event bus, literal: default}
     to:
       attribute: arn
@@ -14,3 +15,6 @@ states_connections:
       docs.aws.amazon.com/eventbridge/latest/APIReference/API_PutTargets.html (fetched 2026-12-25).
       Terraform: "arn - (Required) The Amazon Resource Name (ARN) of the target.", hashicorp/terraform-provider-aws
       v5.100.0, website/docs/r/cloudwatch_event_target.html.markdown (fetched 2026-12-25).
+      A target may take the name of the bus from its rule. PutRule: "EventBusName The name or ARN of the event bus to
+      associate with this rule. If you omit this, the default event bus is used."
+      docs.aws.amazon.com/eventbridge/latest/APIReference/API_PutRule.html (fetched 2026-12-27).

@@ -392,13 +392,59 @@ func rulesTakeAll(files map[string][]byte, filled []FilledInput) string {
 	return "In the local environment each rule of " + listOf(gateways) + " passes on every message (" + query + "). The drawing does not say which message goes where, so a queue that is meant for failed messages gets all of them too. In the export as code you choose the messages for each rule."
 }
 
+// eventsFlow says what the lab chose for the events and messages that flow on their own, or "" when the bundle has none: the rules of
+// a bus pass on every event, and a message that keeps failing moves on after a few tries. filled are the values the lab gave.
+func eventsFlow(files map[string][]byte, filled []FilledInput) string {
+	_, labels := partsOf(files)
+	var buses, queues []string
+	tries := ""
+	add := func(to *[]string, in FilledInput) {
+		if name := cmp.Or(labels[in.NodeID], in.NodeID); !slices.Contains(*to, name) {
+			*to = append(*to, name)
+		}
+	}
+	for _, in := range filled {
+		switch {
+		case strings.HasPrefix(in.Address, "aws_cloudwatch_event_bus.") && strings.HasSuffix(in.Argument, "_event_pattern"):
+			add(&buses, in)
+		case strings.HasPrefix(in.Address, "aws_sqs_queue.") && in.Argument == "max_receive_count":
+			add(&queues, in)
+			tries = in.Value
+		}
+	}
+	rules := "each rule of " + listOf(buses) + " passes on every event (" + generate.EveryEvent + ")"
+	moves := "a message in " + listOf(queues) + " that was received " + tries + " times and not deleted goes to the queue for failed ones"
+	lost := ""
+	if functions := functionsBehind(files, "aws_cloudwatch_event_target"); len(functions) > 0 {
+		lost = " An event that goes to " + listOf(functions) + " does nothing there, because a function is only a stand-in."
+	}
+	switch {
+	case len(buses) == 0 && len(queues) == 0:
+		return ""
+	case len(queues) == 0:
+		return "In the local environment " + rules + "." + lost + " The drawing does not say which event goes where. In the export as code you choose the events for each rule."
+	case len(buses) == 0:
+		return "In the local environment " + moves + ". The drawing does not say after how many tries. In the export as code you choose the number."
+	}
+	return "In the local environment " + rules + ", and " + moves + "." + lost + " The drawing says neither which event goes where nor how many tries there are. In the export as code you choose both."
+}
+
 // triggersOff says that queues and streams start nothing in the local copy, or "" when the bundle has no trigger. A person who
 // puts a message in one there would otherwise wait for a function that never runs.
 func triggersOff(files map[string][]byte) string {
+	functions := functionsBehind(files, "aws_lambda_event_source_mapping")
+	if len(functions) == 0 {
+		return ""
+	}
+	return "No queue or stream starts " + listOf(functions) + " in the local environment. A function there is a stand-in that does nothing, so Preflight switches its trigger off, and the messages stay where they are. In the export as code the trigger is on."
+}
+
+// functionsBehind are the functions that resources of a type lead to, by the names the person gave them.
+func functionsBehind(files map[string][]byte, typ string) []string {
 	parts, labels := partsOf(files)
 	var functions []string
 	for _, addr := range slices.Sorted(maps.Keys(parts)) {
-		if !strings.HasPrefix(addr, "aws_lambda_event_source_mapping.") {
+		if !strings.HasPrefix(addr, typ+".") {
 			continue
 		}
 		for _, need := range parts[addr].needs {
@@ -408,8 +454,5 @@ func triggersOff(files map[string][]byte) string {
 			}
 		}
 	}
-	if len(functions) == 0 {
-		return ""
-	}
-	return "No queue or stream starts " + listOf(functions) + " in the local environment. A function there is a stand-in that does nothing, so Preflight switches its trigger off, and the messages stay where they are. In the export as code the trigger is on."
+	return functions
 }

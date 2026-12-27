@@ -434,7 +434,6 @@ func TestGenerate_AServiceWithOnlyANameSaysWhatIsMissing(t *testing.T) {
 	for id, want := range map[string]string{
 		"alerts":   "a subscription for Jobs, and the permission that lets it send there",
 		"quiet":    "a subscription for whoever gets its messages. The drawing does not say who that is",
-		"bus":      "a rule for the events that go to Jobs. The drawing does not say which events those are",
 		"idle":     "a rule that sends its events on. The drawing has no arrow out of it",
 		"password": "its value. Set it in AWS after you deploy, so that it stands in no file",
 		"staff":    "an app client with a secret, a domain for its sign-in page, and a step in the listener of Front that sends people there. The drawing does not describe them",

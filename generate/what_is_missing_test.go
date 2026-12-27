@@ -411,19 +411,6 @@ func TestGenerate_AFunctionDrawnInSubnetsStandsInThem(t *testing.T) {
 	}
 }
 
-// "Use a redrive policy to specify the maxReceiveCount." (Amazon SQS Developer Guide, sqs-dead-letter-queues.html) A drawing says
-// where the failing messages go, and not after how many tries.
-func TestGenerate_AQueueForFailedMessages(t *testing.T) {
-	b := bundleFor(t, core.CanvasDocument{
-		Nodes: []core.CanvasNode{queuePart("jobs", "Jobs"), queuePart("failed", "Failed jobs"), part("worker", "aws_lambda_function", "Worker")},
-		Edges: []core.CanvasEdge{arrow("a", core.EdgeTypeReadsWrites, "jobs", "failed", core.PurposeEvent), arrow("b", core.EdgeTypeRoutesTo, "jobs", "worker", "")},
-	})
-	got := reasons(b.Incomplete)
-	if !strings.Contains(got["jobs"], "a redrive policy that moves the messages that keep failing to Failed jobs") || got["failed"] != "" {
-		t.Errorf("still need %+v", got)
-	}
-}
-
 // A role whose services only call others can get its permissions at any time. A trigger is not made before the role has them.
 func TestGenerate_PermissionsThatComeFirst(t *testing.T) {
 	got := reasons(bundleFor(t, core.CanvasDocument{

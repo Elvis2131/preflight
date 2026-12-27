@@ -134,7 +134,7 @@ func (c connectionReader) end(r ParsedResource, at attributeSource, e providers.
 			"it references " + ref.Key() + ", which is not in this bundle"
 	}
 	if attribute, standsFor := e.Through[ref.ResourceType]; standsFor && standIns < maxStandIns {
-		return c.end(target, attributeSource{r: target}, providers.ConnectionEnd{Attribute: attribute, Through: e.Through}, standIns+1)
+		return c.end(target, attributeSource{r: target}, providers.ConnectionEnd{Attribute: attribute, Through: e.Through, Service: e.Service}, standIns+1)
 	}
 	if n, ok := c.nodes[ref.Key()]; ok {
 		return core.StatedEnd{Name: n.ID, Service: n.Service}, ""

@@ -24,6 +24,8 @@ import (
 	"github.com/hashicorp/hcl/v2/hclparse"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
+
+	"preflight/generate"
 )
 
 // StubZipName is the placeholder Lambda package the lab writes next to the bundle. It is
@@ -120,6 +122,7 @@ var localInputs = []localInput{
 	{"aws_lambda_function", "handler", str("index.handler"), false},
 	{"aws_lambda_function", "runtime", str("python3.12"), false},
 	{"aws_sqs_queue", "name", named("preflight-"), false},
+	{"aws_sqs_queue", "max_receive_count", num(3), false}, // small, so that a person sees a message move without a long wait
 	{"aws_elasticache_replication_group", "replication_group_id", short(40, "-"), false},
 	{"aws_elasticache_replication_group", "node_type", str("cache.t3.micro"), false},
 	{"aws_elasticache_replication_group", "num_cache_clusters", num(2), false},
@@ -132,6 +135,7 @@ var localInputs = []localInput{
 	{"aws_cognito_user_pool", "name", named("preflight-"), false},
 	{"aws_athena_workgroup", "name", named("preflight-"), false},
 	{"aws_cloudwatch_event_bus", "name", named("preflight-"), false},
+	{"aws_cloudwatch_event_bus", "*_event_pattern", func(string) string { return generate.EveryEvent }, false},
 	{"aws_kinesis_stream", "name", named("preflight-"), false},
 	{"aws_kinesis_stream", "stream_mode_details_stream_mode", str("ON_DEMAND"), false},
 	{"aws_kinesis_stream", "starting_position", str("TRIM_HORIZON"), false},
@@ -146,13 +150,15 @@ var localInputs = []localInput{
 	{"aws_iot_topic_rule", "partition_key_*", str("$${topic()}"), false},
 }
 
-// answers reports whether the rule is about this argument of this type. An argument that ends in * is the start of several.
+// answers reports whether the rule is about this argument of this type. An argument that ends in * is the start of several, and one
+// that starts with * the end of several.
 func (r localInput) answers(resourceType, argument string) bool {
 	if r.resourceType != "" && r.resourceType != resourceType {
 		return false
 	}
-	start, several := strings.CutSuffix(r.argument, "*")
-	return r.argument == argument || several && strings.HasPrefix(argument, start)
+	start, startsSeveral := strings.CutSuffix(r.argument, "*")
+	end, endsSeveral := strings.CutPrefix(r.argument, "*")
+	return r.argument == argument || startsSeveral && strings.HasPrefix(argument, start) || endsSeveral && strings.HasSuffix(argument, end)
 }
 
 // Stand-ins (fixtures): a few inputs name a resource that must already exist (a

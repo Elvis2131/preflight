@@ -221,7 +221,8 @@ func Ingest(dir string, registry providers.Registry, versionNumber int) (Result,
 		read := slices.ContainsFunc(edgeOnly, func(e EdgeOnlyResource) bool {
 			return e.Produced && e.ResourceType == r.Type && e.ResourceName == r.Name
 		})
-		if !mapped || len(mapping.StatesConnections) == 0 && !read {
+		// A resource that is a part of its own, such as a queue, is read for what it says now (buildEdges).
+		if !mapped || mapping.IsEdgeMapping() && len(mapping.StatesConnections) == 0 && !read {
 			changed = append(changed, OutOfVocabularyResource{ResourceType: r.Type, ResourceName: r.Name, SourceFile: r.SourceFile, SourceLine: r.SourceLine})
 		}
 	}

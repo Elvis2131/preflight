@@ -162,8 +162,25 @@ resource "aws_cloudwatch_event_target" "named" {
   event_bus_name = "default"
   rule           = "r"
   arn            = aws_lambda_function.worker.arn
+}
+resource "aws_cloudwatch_event_rule" "orders" {
+  event_bus_name = aws_cloudwatch_event_bus.shop.name
+  event_pattern  = jsonencode({ source = ["orders"] })
+}
+resource "aws_cloudwatch_event_target" "of_a_rule" {
+  event_bus_name = aws_cloudwatch_event_rule.orders.event_bus_name
+  rule           = aws_cloudwatch_event_rule.orders.name
+  arn            = aws_sns_topic.news.arn
+}
+resource "aws_cloudwatch_event_rule" "nightly" { schedule_expression = "rate(1 day)" }
+resource "aws_cloudwatch_event_target" "of_a_standard_rule" {
+  event_bus_name = aws_cloudwatch_event_rule.nightly.event_bus_name
+  rule           = aws_cloudwatch_event_rule.nightly.name
+  arn            = aws_sns_topic.news.arn
 }`, []string{
 			"aws_cloudwatch_event_target.named: the default event bus (aws_cloudwatch_event_bus) -> aws_lambda_function.worker (aws_lambda_function) event",
+			"aws_cloudwatch_event_target.of_a_rule: aws_cloudwatch_event_bus.shop (aws_cloudwatch_event_bus) -> aws_sns_topic.news (aws_sns_topic) event",
+			"aws_cloudwatch_event_target.of_a_standard_rule: the default event bus (aws_cloudwatch_event_bus) -> aws_sns_topic.news (aws_sns_topic) event",
 			"aws_cloudwatch_event_target.own: aws_cloudwatch_event_bus.shop (aws_cloudwatch_event_bus) -> aws_sqs_queue.jobs (aws_sqs_queue) event",
 			"aws_cloudwatch_event_target.standard: the default event bus (aws_cloudwatch_event_bus) -> aws_lambda_function.worker (aws_lambda_function) event"}},
 		"pipes": {`

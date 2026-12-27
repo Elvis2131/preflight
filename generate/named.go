@@ -91,16 +91,6 @@ func (c *structCtx) each(ids []string) []string {
 	return names
 }
 
-// eventRules: "A rule specifies which events to send to which targets for processing." (Amazon EventBridge User Guide,
-// eb-rules.html, fetched 2026-12-26) An arrow gives the target and not the events.
-func eventRules(c *structCtx, n core.CanvasNode) string {
-	to := c.sendsTo(n)
-	if len(to) == 0 {
-		return "a rule that sends its events on. The drawing has no arrow out of it"
-	}
-	return "a rule for the events that go to " + c.names(to) + ". The drawing does not say which events those are"
-}
-
 // subscriptions: "To receive messages published to a topic, you must subscribe an endpoint to the topic." (Amazon SNS Developer
 // Guide, sns-create-subscribe-endpoint-to-topic.html, fetched 2026-12-26)
 func subscriptions(c *structCtx, n core.CanvasNode) string {

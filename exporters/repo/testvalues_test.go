@@ -162,6 +162,9 @@ func TestEveryOpenValueHasATestValueAndASentence(t *testing.T) {
 			if strings.HasSuffix(name, "_policy") && !json.Valid([]byte(got.AsString())) {
 				t.Errorf("%s: the policy %s in the test is not JSON: %s", b.id, name, got.AsString())
 			}
+			if strings.HasSuffix(name, "_event_pattern") && !got.Type().IsObjectType() {
+				t.Errorf("%s: the pattern %s in the test is no pattern: %#v", b.id, name, got)
+			}
 			at := slices.IndexFunc(example, func(l string) bool { return l == "# "+name+" = ..." || strings.Contains(l, "TF_VAR_"+name+".") })
 			if at < 1 {
 				t.Errorf("%s: terraform.tfvars.example does not list %s", b.id, name)

@@ -458,6 +458,54 @@ func TestTheRulesOfAGatewayTakeEveryMessage(t *testing.T) {
 	}
 }
 
+// Which event goes where, and after how many tries a message has failed, is not in the drawing either. One sentence says what the lab
+// chose for both.
+func TestTheLabSaysHowEventsAndMessagesFlow(t *testing.T) {
+	bus := core.CanvasNode{ID: "bus", Type: core.NodeTypeQueueStream, ServiceID: "aws_cloudwatch_event_bus", Label: "Shop events"}
+	queue := func(id, label string) core.CanvasNode {
+		return core.CanvasNode{ID: id, Type: core.NodeTypeQueueStream, ServiceID: "aws_sqs_queue", Label: label}
+	}
+	worker := core.CanvasNode{ID: "fn", Type: core.NodeTypeCompute, ServiceID: "aws_lambda_function", Label: "Worker"}
+	arrow := func(id, from, to string) core.CanvasEdge {
+		return core.CanvasEdge{ID: id, Type: core.EdgeTypeReadsWrites, From: from, To: to}
+	}
+	const rules = `each rule of Shop events passes on every event ({"source": [{"exists": true}]})`
+	const moves = "a message in Jobs that was received 3 times and not deleted goes to the queue for failed ones"
+	for name, tc := range map[string]struct {
+		arrows []core.CanvasEdge
+		want   string
+	}{
+		"both":       {[]core.CanvasEdge{arrow("a", "bus", "jobs"), arrow("b", "bus", "failed"), arrow("c", "jobs", "failed")}, "In the local environment " + rules + ", and " + moves + ". The drawing says neither which event goes where nor how many tries there are. In the export as code you choose both."},
+		"rules":      {[]core.CanvasEdge{arrow("a", "bus", "jobs")}, "In the local environment " + rules + ". The drawing does not say which event goes where. In the export as code you choose the events for each rule."},
+		"a function": {[]core.CanvasEdge{arrow("a", "bus", "fn"), arrow("b", "bus", "jobs")}, "In the local environment " + rules + ". An event that goes to Worker does nothing there, because a function is only a stand-in. The drawing does not say which event goes where. In the export as code you choose the events for each rule."},
+		"tries":      {[]core.CanvasEdge{arrow("a", "jobs", "failed")}, "In the local environment " + moves + ". The drawing does not say after how many tries. In the export as code you choose the number."},
+		"neither":    {nil, ""},
+	} {
+		reg, err := awsprovider.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := generate.Generate(core.CanvasDocument{Nodes: []core.CanvasNode{bus, queue("jobs", "Jobs"), queue("failed", "Failed"), worker}, Edges: tc.arrows}, reg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		if err := b.WriteDir(dir); err != nil {
+			t.Fatal(err)
+		}
+		tfvars, filled, missing, _, err := BuildInputs(dir, "us-east-1", b.Addresses)
+		if err != nil || len(missing) > 0 {
+			t.Fatalf("%s: %+v %v", name, missing, err)
+		}
+		if got := eventsFlow(b.Files, filled); got != tc.want {
+			t.Errorf("%s: the person is told\n%s\nwant\n%s", name, got, tc.want)
+		}
+		if has := strings.Contains(string(tfvars), "aws_cloudwatch_event_bus_bus_sqs_jobs_event_pattern = "+generate.EveryEvent+"\n"); has != strings.Contains(tc.want, "each rule") {
+			t.Errorf("%s: the pattern is\n%s", name, tfvars)
+		}
+	}
+}
+
 // What the lab writes next to the code is something OpenTofu accepts, and the local copy can be taken down again.
 func TestTheLocalCopyOfTheWebTiersIsValid(t *testing.T) {
 	plugins, err := filepath.Abs("../../golden/aws/.terraform/providers")

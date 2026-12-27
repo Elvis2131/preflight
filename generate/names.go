@@ -40,6 +40,7 @@ var startsOfNames = map[string]startOfName{
 	"aws_iam_role":             {"name_prefix", 64 - 26},
 	"aws_iam_instance_profile": {"name_prefix", 128 - 26},
 
+	"aws_cloudwatch_event_rule": {"name_prefix", 64 - 26},
 	"aws_sns_topic":             {"name_prefix", 256 - 26},
 	"aws_secretsmanager_secret": {"name_prefix", 512 - 26},
 	"aws_wafv2_web_acl":         {"name_prefix", 128 - 26},
