@@ -1,0 +1,226 @@
+import { check, done, fit, loadTemplate, open, tool } from "./lib.mjs";
+import { liveEnvironment } from "./liveFeed.mjs";
+
+// Traffic on the local environment, on the drawing: a test is sent with one press and is seen to move, the part that is the cause
+// is named with its log one press away, and traffic that nobody tested shows too. Needs no Docker: the server's answers about the
+// environment are made here (liveFeed.mjs), so this is about what a person sees and does.
+const shot = async (page, name) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }); };
+const GATEWAY = "aws_service:iot-core.gateway", STREAM = "aws_kinesis_stream.telemetry", WRITER = "aws_lambda_function.position_writer", POSITIONS = "aws_dynamodb_table.positions", ALERTS = "aws_lambda_function.alert_handler";
+const PATH = [GATEWAY, STREAM, WRITER, POSITIONS];
+const POSITION = '{\n  "vehicle_id": "van-7",\n  "lat": 52.37,\n  "lon": 4.9,\n  "speed_kmh": 48\n}';
+const offers = [
+  { id: "position", name: "A vehicle reports where it is", path: ["internet", ...PATH], kind: "message", node_id: GATEWAY, node_name: "Vehicle gateway (IoT Core)", topic_label: "MQTT topic", from: "sample", send: { method: "", path: "", port: 0, messages: [POSITION], topic: "fleet/van-7/position" } },
+  { id: "open_map", name: "A dispatcher opens the live map", path: [], kind: "request", node_id: "aws_eks_cluster.services", node_name: "Fleet services (EKS)", from: "default", send: { method: "GET", path: "/", port: 0 } },
+  { id: "plan_trip", name: "A dispatcher plans a trip", path: [], kind: "request", node_id: "aws_eks_cluster.services", node_name: "Fleet services (EKS)", from: "sample", send: { method: "POST", path: "/trips", port: 8080, body: '{"vehicle_id":"van-7"}' } },
+  { id: "history", name: "Every position is kept for reports", path: [], kind: "none", why_not: "Lake delivery (Firehose) is not in the local environment, so nothing on this path can take a test.", from: "default", send: { method: "", path: "", port: 0 } },
+];
+const step = (i, state, more = {}) => ({ from: PATH[i], to: PATH[i + 1], state, ...more });
+const run = (id, outcome, says, states, more = {}) => ({ id, journeyId: "position", startedAt: "2026-01-01T00:00:10Z", outcome, says, steps: states.map((s, i) => step(i, s, { cant_test_locally: { reason: "The local AWS has no log of what this rule passes on." }, failed: { reason: "It answered with an error." } }[s])), ...more });
+const LOG = ["START RequestId: 41f2 Version: $LATEST", "reading 1 record from telemetry", "[ERROR] KeyError: 'lat'", "Traceback (most recent call last):", '  File "/var/task/app.py", line 31, in handler', '    lat = position["lat"]', "KeyError: 'lat'", "END RequestId: 41f2"];
+const culprit = { nodeId: WRITER, kind: "error", says: "Position writer (Lambda) failed: KeyError: 'lat'", detail: "KeyError: 'lat'", log: LOG, at: "2026-01-01T00:00:12Z" };
+const answerOf = (test) => ({ journeys: [{ journeyId: "position", name: offers[0].name, mismatches: 0, requestSent: true, outcome: test.outcome, says: test.says, culprit: test.culprit, timingLabel: "measured on your machine", evidenceTier: "functional", startedAt: test.startedAt,
+  hops: test.steps.map((s) => ({ from: s.from, to: s.to, static: { evaluated: true, allowed: true }, live: { from: s.from, to: s.to, status: { not_reached: "cant_test_locally" }[s.state] ?? s.state, notReached: s.state === "not_reached", reason: s.reason ?? "" }, verdict: "not_compared", explanation: "" })) }] });
+
+const { page, close } = await open();
+await page.setViewportSize({ width: 1440, height: 900 });
+await loadTemplate(page, "fleet-tracking");
+const env = await liveEnvironment(page, { nodes: [...PATH, ALERTS, "aws_sqs_queue.alerts", "aws_dynamodb_table.alerts", "aws_eks_cluster.services"], offers });
+await page.reload();
+await page.locator(`.react-flow__node[data-id="${WRITER}"]`).waitFor();
+
+const bar = page.getByTestId("live-bar"), says = page.getByTestId("live-says"), send = page.getByTestId("live-send");
+const barIs = (is, more = "") => bar.and(page.locator(`[data-is="${is}"]${more}`)).waitFor({ timeout: 8000 }).then(() => true, () => false);
+const edge = (i) => page.locator(".react-flow__edge").filter({ has: page.locator(`[id="${["t1", "t4", "t5"][i]}"]`) });
+const look = (i) => edge(i).locator("g[data-live]").getAttribute("data-live", { timeout: 300 }).catch(() => null);
+const looks = async () => (await Promise.all([0, 1, 2].map(look))).join(", ");
+const until = async (what, wanted, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end; await page.waitForTimeout(30)) if (await what() === wanted) return true; return false; };
+const boxOf = (locator) => locator.boundingBox();
+const view = () => page.locator(".react-flow__viewport").getAttribute("style");
+
+// ---- nothing happened yet
+check("a page that opens on a running environment shows the bar by itself", await barIs("idle"));
+await until(() => send.isEnabled(), true);
+check("it says what to do", (await says.innerText()) === "Running on this computer. Send a test to see it move.");
+check("the first path that can be tested is chosen", (await page.getByTestId("live-path").inputValue()) === "position");
+check("one button is the main one", (await bar.locator(".primary-action").allInnerTexts()).join() === "Send test traffic");
+check("nothing on the drawing has another colour", await page.locator("g[data-live]").count() === 0);
+await shot(page, "1-idle");
+
+// ---- what is sent
+await page.getByTestId("live-edit").click();
+const popover = page.getByTestId("live-popover");
+check("the message says where it goes in", (await popover.innerText()).includes("Goes into Vehicle gateway (IoT Core)."));
+check("the topic has the name it has for this part", await popover.getByLabel("MQTT topic").inputValue() === "fleet/van-7/position");
+await shot(page, "2-edit-message");
+await popover.getByTestId("live-send-message").fill("{lat: 1}");
+check("text that is not JSON is pointed out", (await popover.getByTestId("live-send-slip").innerText()).startsWith("This cannot be read as JSON"));
+check("and can still be sent", await send.isEnabled());
+await shot(page, "2-edit-not-json");
+await popover.getByTestId("live-send-message").fill('{"vehicle_id": "van-8"}');
+await popover.getByRole("button", { name: "Add a message" }).click();
+check("another message has a field of its own", await popover.getByTestId("live-send-message").count() === 2);
+await popover.getByRole("button", { name: "Remove message 2" }).click();
+await page.keyboard.press("Escape");
+check("Escape closes it and goes back to the button", await popover.count() === 0 && await page.evaluate(() => document.activeElement?.dataset.testid) === "live-edit");
+await page.getByTestId("live-path").selectOption("open_map");
+await page.getByTestId("live-edit").click();
+check("a guess is called one", (await popover.getByTestId("live-send-guess").innerText()).includes("only a guess"));
+check("a request has an empty port that is found", await popover.getByTestId("live-request-port").inputValue() === "");
+await shot(page, "2-edit-request");
+await page.keyboard.press("Escape");
+await page.getByTestId("live-path").selectOption("history");
+check("a path that cannot be tested says why and has no button", await barIs("none") && (await says.innerText()).includes("Lake delivery (Firehose)") && await send.isDisabled());
+await shot(page, "2-not-testable");
+await page.getByTestId("live-path").selectOption("position");
+
+// ---- a test that works, step by step
+let finish;
+env.feed.answer = new Promise((r) => { finish = r; });
+const before = await view();
+await send.click();
+check("the button is busy at once", await barIs("running") && await send.isDisabled() && (await send.innerText()) === "Sending…");
+env.say({ test: run("t1", "running", "Sent to Vehicle gateway (IoT Core). Waiting for Telemetry stream (Kinesis).", ["running", "waiting", "waiting"]) });
+check("the dot waits at the start of the first arrow", await until(() => edge(0).getByTestId("live-dot-waits").count(), 1));
+check("what is not on the path steps back", await page.locator(`.react-flow__node[data-id="${ALERTS}"] .service-node`).evaluate((e) => +e.style.opacity) < 1 && await page.locator(`.react-flow__node[data-id="${WRITER}"] .service-node`).evaluate((e) => e.style.opacity) === "");
+await page.waitForTimeout(400);
+await shot(page, "3-running-first");
+check("a path that is in view does not move the drawing", await view() === before);
+env.say({ test: run("t1", "running", "Telemetry stream (Kinesis) has it. Waiting for Position writer (Lambda).", ["passed", "running", "waiting"]) });
+check("the dot goes when the step has passed", await until(() => edge(0).getByTestId("live-dot").count(), 1));
+await page.waitForTimeout(350);
+await shot(page, "3-running-moves");
+check("and the next arrow has the next one", await until(looks, "passed, running, "));
+// The rest comes in one frame.
+const good = run("t1", "passed", "It works: the message reached Positions and trips (DynamoDB).", ["passed", "passed", "passed"]);
+env.say({ test: good, arrows: PATH.slice(1).map((to, i) => ({ from: PATH[i], to, calls: 1 })), moves: [{ from: WRITER, to: POSITIONS, calls: 1 }] });
+finish(answerOf(good));
+const order = [];
+for (const end = Date.now() + 5000; Date.now() < end && order.at(-1) !== "passed, passed, passed"; await page.waitForTimeout(40)) { const now = await looks(); if (now !== order.at(-1)) order.push(now); }
+check("steps that passed in one frame are still shown one after the other", order.join(" | ").endsWith("passed, passed, running | passed, passed, passed"), order.join(" | "));
+check("then it says that it works, in the server's words", await barIs("passed") && (await says.innerText()) === good.says);
+check("every step has its mark, not only a colour", await page.locator('[data-testid="live-mark"][data-kind="passed"]').count() === 3);
+check("the edited message was sent", env.sent[0].journeys[0].id === "position" && env.sent[0].journeys[0].request.messages.join() === '{"vehicle_id": "van-8"}' && env.sent[0].version_number > 0, JSON.stringify(env.sent[0]));
+await page.waitForTimeout(300);
+await shot(page, "4-passed");
+
+// ---- one that stops at a function
+const bad = run("t2", "stopped", culprit.says, ["cant_test_locally", "failed", "not_reached"], { culprit });
+env.feed.answer = Promise.resolve(answerOf(bad));
+await send.click();
+env.say({ test: run("t2", "running", "Sent to Vehicle gateway (IoT Core).", ["running", "waiting", "waiting"]) });
+env.say({ test: bad, parts: [{ nodeId: WRITER, requests: 1, failed: 1, problem: culprit }] });
+check("it stops, and the sentence names the part", await barIs("stopped") && (await says.innerText()) === culprit.says);
+check("the arrows say where it failed, what is not seen and what was not reached", await until(looks, "unseen, failing, not_reached"), await looks());
+check("with the reason to read", (await edge(0).getByTestId("live-mark").getAttribute("aria-label")).includes("no log of what this rule passes on"));
+const chip = page.getByTestId("live-problem-chip");
+check("only the part that is the cause has the error under its name", await chip.count() === 1 && (await chip.innerText()) === "Failed: KeyError: 'lat'" && await page.locator(`.react-flow__node[data-id="${WRITER}"]`).getByTestId("live-problem-chip").count() === 1);
+await page.waitForTimeout(300);
+await shot(page, "5-stopped");
+await page.getByTestId("live-log").click();
+check("its log is one press away", (await page.getByTestId("live-log-lines").innerText()).includes('File "/var/task/app.py", line 31') && await page.locator(".live-log [data-cause]").count() === 2);
+await shot(page, "6-log");
+await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+await page.getByTestId("live-log-copy").click();
+check("and can be copied", await until(() => page.evaluate(() => navigator.clipboard.readText()), LOG.join("\n"), 2000));
+await page.keyboard.press("Escape");
+await page.getByTestId("live-show").click();
+const note = page.locator(".inspector-panel").getByTestId("live-part-problem");
+check("Show opens the settings of the part, with the sentence and the log on top", (await note.innerText()).includes(culprit.says) && (await note.innerText()).includes("Traceback"));
+await page.waitForTimeout(900);
+const stage = await boxOf(page.locator(".canvas-stage")), card = await boxOf(page.locator(`.react-flow__node[data-id="${WRITER}"]`));
+const off = [Math.abs(card.x + card.width / 2 - stage.x - stage.width / 2), Math.abs(card.y + card.height / 2 - stage.y - stage.height / 2)];
+check("and brings it to the middle", off[0] < 60 && off[1] < 60, off.map(Math.round).join(" by "));
+await shot(page, "7-shown");
+await page.getByLabel("Close service settings").click();
+await fit(page);
+
+// ---- the same in the panel
+await tool(page, "open-local-run");
+const panel = page.getByTestId("live-journeys");
+check("the panel has the same path, the sentence and the cause", await panel.getByTestId("live-journey-pick-position").isChecked() && (await panel.getByTestId("live-journey-says").innerText()) === culprit.says && (await panel.getByTestId("live-journey-culprit").innerText()).includes("Show"));
+await panel.getByTestId("live-journey-pick-position").uncheck();
+await panel.getByTestId("live-journey-pick-open_map").check();
+await panel.getByTestId("live-journey-pick-plan_trip").check();
+await panel.getByTestId("live-message").locator("> summary").click();
+await panel.getByTestId("live-request-path").fill("/health");
+await shot(page, "8-panel");
+env.feed.answer = Promise.resolve({ journeys: [] });
+env.sent.length = 0;
+await panel.getByTestId("live-journeys-run").click();
+await until(() => env.sent.length, 1);
+check("a field that is changed there goes to every picked request, and the rest stays its own", env.sent[0].journeys.map((j) => `${j.id} ${j.request.method} ${j.request.path}`).join() === "open_map GET /health,plan_trip POST /health", JSON.stringify(env.sent[0]));
+await page.getByTestId("local-run-close").click();
+
+// ---- traffic that nobody tested
+const flows = [["aws_sqs_queue.alerts", ALERTS, 120], [ALERTS, "aws_dynamodb_table.alerts", 4]];
+env.say({ reset: true, arrows: flows.map(([from, to, calls]) => ({ from, to, calls, last: "PutItem" })) });
+check("without a test it counts what is there", await barIs("live") && (await says.innerText()) === "Live: 124 calls");
+await page.evaluate(() => {
+  window.most = 0; window.seen = new Set();
+  new MutationObserver(() => { const dots = document.querySelectorAll('[data-testid="live-dot"]'); window.most = Math.max(window.most, dots.length); dots.forEach((d) => window.seen.add(d)); }).observe(document.querySelector(".react-flow__edges"), { childList: true, subtree: true });
+});
+const from = Date.now();
+for (let i = 0; i < 24; i++) { env.say({ moves: [{ from: flows[0][0], to: flows[0][1], calls: i % 2 ? 1 : 60 }] }); await page.waitForTimeout(120); if (i === 12) await shot(page, "9-live"); }
+const dots = await page.evaluate(() => ({ most: window.most, seen: window.seen.size })), seconds = (Date.now() - from) / 1000;
+check("dots run along the arrow, never more than three at a time and one in 600 ms", dots.seen >= 3 && dots.most <= 3 && dots.seen <= seconds / .6 + 2, `${JSON.stringify(dots)} in ${seconds} s`);
+env.say({ parts: [{ nodeId: WRITER, problem: culprit }] });
+check("a problem is said, with the way to it", await barIs("problem") && (await bar.locator(".button-row button").allInnerTexts()).slice(0, 2).join() === "Show,Its log");
+env.say({ parts: [{ nodeId: ALERTS, problem: { ...culprit, nodeId: ALERTS, kind: "refused", says: "Alert handler (Lambda) made the call PutItem, and Alert history (DynamoDB) refused it: ValidationException: One or more parameter values were invalid: Missing the key alert_id in the item", detail: "ValidationException: One or more parameter values were invalid", at: "2026-01-01T00:01:00Z", log: undefined } }],
+  arrows: [{ from: ALERTS, to: "aws_dynamodb_table.alerts", calls: 5, failed: 1, failing: true, last: "PutItem: ValidationException" }] });
+check("two are counted, with a way through them", await until(() => says.innerText(), "2 services have a problem") && (await page.getByTestId("live-problem-says").innerText()).startsWith("Alert handler"));
+await page.waitForTimeout(300);
+await shot(page, "10-two-problems");
+await page.getByRole("button", { name: "Next problem" }).click();
+check("Next goes to the other one", (await page.getByTestId("live-problem-says").innerText()) === culprit.says);
+env.say({ parts: [{ nodeId: WRITER, requests: 2 }, { nodeId: ALERTS, requests: 3 }] });
+check("a problem that is gone is said no more", await barIs("live"));
+
+// ---- it is folded, and stays so
+await page.getByTestId("live-bar-fold").click();
+check("the bar folds to a small pill", (await boxOf(bar)).width < 140);
+await shot(page, "11-folded");
+await page.reload();
+await page.locator(`.react-flow__node[data-id="${WRITER}"]`).waitFor();
+env.say({ reset: true });
+check("and is still folded after a reload", await page.getByTestId("live-bar-unfold").waitFor({ timeout: 5000 }).then(() => true, () => false));
+await page.getByTestId("live-bar-unfold").click();
+
+// ---- without movement
+await page.emulateMedia({ reducedMotion: "reduce" });
+await until(() => send.isEnabled(), true);
+env.feed.answer = Promise.resolve(answerOf(good));
+await send.click();
+env.say({ test: { ...good, id: "t3" } });
+check("with reduced motion nothing travels: the arrows light up", await until(() => page.getByTestId("live-lit").count(), 3, 2000) && await page.getByTestId("live-dot").count() === 0);
+check("and the result is there at once", await barIs("passed"));
+
+// ---- in small windows it lies on no button and in no panel
+const over = () => page.evaluate(() => {
+  const bar = document.querySelector(".live-bar").getBoundingClientRect(), stage = document.querySelector(".canvas-stage").getBoundingClientRect();
+  const hit = [...document.querySelectorAll(".react-flow__controls button, .canvas-view-hint, .undo-offer[data-shown=true], .toolbar-context-row, .workspace-panel, .react-flow__attribution a")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.left < bar.right - 1 && r.right > bar.left + 1 && r.top < bar.bottom - 1 && r.bottom > bar.top + 1; }).map((e) => e.className);
+  const cut = [...document.querySelectorAll(".live-bar button, .live-bar select")].filter((e) => { const r = e.getBoundingClientRect(); return r.left < bar.left || r.right > bar.right || r.bottom > bar.bottom; }).length;
+  return JSON.stringify({ hit, cut, inside: bar.left >= stage.left && bar.right <= stage.right && bar.bottom <= stage.bottom, rows: Math.round(document.querySelector('[data-testid="live-says"]').offsetHeight / 17.4) });
+});
+const long = { ...bad, id: "t4", says: "Position writer (Lambda) made the call PutItem, and Positions and trips (DynamoDB) refused it: ValidationException: One or more parameter values were invalid: Missing the key vehicle_id in the item. The table has the key vehicle_id, and the item that was sent has vehicle, lat, lon and speed_kmh." };
+env.say({ test: long });
+await barIs("stopped");
+for (const [width, height] of [[1440, 900], [1280, 800], [900, 760], [600, 800]]) {
+  await page.setViewportSize({ width, height });
+  // In the smallest window the library lies over the drawing while it is open, and a page that opens there has it closed.
+  if (width <= 640) await page.getByRole("button", { name: "Library", exact: true }).click();
+  await page.waitForTimeout(700);
+  const found = JSON.parse(await over());
+  check(`at ${width} px the bar lies on nothing and is whole`, found.hit.length === 0 && found.cut === 0 && found.inside, JSON.stringify(found));
+  check(`at ${width} px a long sentence takes two lines at most, and all of it can be read`, found.rows <= 2 && await says.getAttribute("title") === long.says, String(found.rows));
+  await shot(page, `12-window-${width}`);
+}
+await page.setViewportSize({ width: 1280, height: 800 });
+await page.getByRole("button", { name: "Library", exact: true }).click();
+await tool(page, "open-local-run");
+await page.waitForTimeout(700);
+const beside = JSON.parse(await over());
+check("beside the open panel too", beside.hit.length === 0 && beside.cut === 0 && beside.inside, JSON.stringify(beside));
+await shot(page, "12-window-1280-panel");
+
+await close();
+done("56-live-traffic");

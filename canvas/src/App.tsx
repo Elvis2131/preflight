@@ -63,9 +63,13 @@ import { LiveJourneysSection } from "./LiveJourneysSection";
 import { FaultTester } from "./FaultTester";
 import { ExportRepoDialog } from "./ExportRepoDialog";
 import { LoadTester } from "./LoadTester";
-import { runLiveJourneys, type LiveJourney, type LiveRequest } from "./api";
 import { FINISHED, useLocalRun } from "./useLocalRun";
-import { isBusy, namesWithKind } from "./localRun";
+import { isBusy, namesWithKind, statusLine } from "./localRun";
+import { LiveBar } from "./LiveBar";
+import { LiveHeads } from "./LiveArrow";
+import { LivePartNote } from "./LivePartNote";
+import { LiveTrafficContext, NO_TRAFFIC, useLiveTraffic } from "./useLiveTraffic";
+import { useTestTraffic } from "./useTestTraffic";
 import { GoldenNode } from "./GoldenNode";
 import { Inspector } from "./Inspector";
 import { boundsOf, boxesAt, CARD_WIDTH, CONTAINER_SIZE, containerRank, NAME_LINE, overlaps, rectOf } from "./containment";
@@ -116,7 +120,7 @@ import { applyChange } from "./canvasChange";
 import { useFreshFix } from "./useFreshFix";
 import { NetworkHelpContext, hintFixes, marks } from "./networkHelp";
 import { useFilledIn } from "./useFilledIn";
-import { TrafficEdge } from "./TrafficEdge";
+import { INTERNET_DISPLAY_ID, TrafficEdge } from "./TrafficEdge";
 import { TrafficPlayer } from "./TrafficPlayer";
 import { FlowTracePanel } from "./FlowTracePanel";
 import type { DeclaredJourney, Workload } from "./workloadTypes";
@@ -159,6 +163,14 @@ const layOf = (nodes: Node<CanvasNodeData>[]) => JSON.stringify(nodes.map((n) =>
 
 // Where the keys for undo are not for the drawing: text has an undo of its own, and a dialog lies over the drawing.
 const notForDrawing = (target: EventTarget | null) => typing(target) || target instanceof Element && !!target.closest("dialog");
+
+// For as long as the page is open, also after a reload. A browser that keeps nothing starts from the beginning.
+const quickly = (ms: number) => window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : ms;
+const LIVE_FOLDED = "preflight.live-bar-folded";
+const browserSession = {
+  get: (key: string) => { try { return sessionStorage.getItem(key); } catch { return null; } },
+  set: (key: string, value: string) => { try { sessionStorage.setItem(key, value); } catch { /* it opens again after a reload */ } },
+};
 
 const SMALL_WINDOW = window.matchMedia("(max-width: 900px)");
 const onWindowSize = (changed: () => void) => { SMALL_WINDOW.addEventListener("change", changed); return () => SMALL_WINDOW.removeEventListener("change", changed); };
@@ -352,9 +364,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
   // On a drawing without a service, finding one comes first.
   useEffect(() => { if (document.activeElement === document.body && !opened.design.nodes.some((n) => !containerRank(n.data.serviceID) && !isConfigurationNode(n))) librarySearch()?.focus({ preventScroll: true }); }, [opened]);
   const theme = useTheme();
-  const [liveReport, setLiveReport] = useState<{ inputKey: string; journeys: LiveJourney[] } | null>(null);
-  const [liveBusy, setLiveBusy] = useState(false);
-  const [liveError, setLiveError] = useState<string | null>(null);
+  const [liveFolded, foldLive] = useState(() => browserSession.get(LIVE_FOLDED) === "yes");
   const caps = capabilities(mode);
   const { workloadForm, setWorkloadForm, replaceWorkload, showWorkloadForm, setShowWorkloadForm, openWorkload: openWorkloadAt, services, pickingPath, pickStep, pickedSteps, formProps: workloadFormProps } =
     useWorkloadPanel(nodes, caps.canEditDesign, opened.design.form);
@@ -434,14 +444,19 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
     return { x: to.right, y: to.top, ...point, left: Math.min(from.left, to.left), right: Math.max(from.right, to.right) };
   }, []);
   const roomRef = useRef(roomAround());
+  // The bar of the live traffic can be higher than the room there is below the drawing.
+  const roomNow = useCallback(() => {
+    const stage = wrapperRef.current?.getBoundingClientRect(), bar = wrapperRef.current?.querySelector(".live-bar")?.getBoundingClientRect();
+    return stage && bar ? { ...roomRef.current, bottom: `${Math.max(parseFloat(roomRef.current.bottom), stage.bottom - bar.top + 16)}px` as const } : roomRef.current;
+  }, []);
   // The canvas shows the whole design until somebody zooms or moves the view. From then on the view is theirs.
   const ownView = useRef(false);
   const fitCanvas = useCallback(async () => {
     ownView.current = false;
     await fitView({ nodes: playedServices ? (JSON.parse(playedServices) as string[]).map((id) => ({ id: id === "internet" ? "traffic-display:internet" : id })) : undefined,
-      padding: roomRef.current, maxZoom: 1, duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 250 });
+      padding: roomNow(), maxZoom: 1, duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 250 });
     setConnectionPicker((open) => open && { ...open, anchor: besideArrow(open.connection) });
-  }, [fitView, playedServices, besideArrow]);
+  }, [fitView, playedServices, besideArrow, roomNow]);
 
   // Brings the service the settings are about in sight, by the shortest way, when a part of it is not. Somebody's own
   // view keeps its zoom. The view of the whole design goes on showing all of it.
@@ -596,6 +611,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
 
   // T5: a result belongs to the design it was run on. Replacing the whole design drops every result with it.
   // (An edit keeps them, marked out of date: see currentSimulation.)
+  const dropTestTraffic = useRef(() => {});
   const dropResults = useCallback(() => {
     clearSimulation();
     dropTest();
@@ -604,8 +620,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
     setFlowCheck(null);
     testedRef.current = null;
     setScenarioResults(null);
-    setLiveReport(null);
-    setLiveError(null);
+    dropTestTraffic.current();
     setLatestVersion(null);
     designRef.current += 1;
     setDesignCount(designRef.current);
@@ -1579,6 +1594,12 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
   // The same answer says, for each arrow, whether the provider documents it.
   const docKey = JSON.stringify(doc);
   const local = useLocalRun({ sessionID: sessionIDRef.current, docKey, design: () => serialize(nodes, edges), empty: nodes.length === 0, covered: mode !== "design" || selectedNodeID !== null || showWorkloadForm });
+  // ---- the traffic of the local environment, on the drawing and in the panel
+  const localTimeline = local.view?.timeline, localBuilding = !!localTimeline && isBusy(localTimeline.status);
+  const live = useLiveTraffic(sessionIDRef.current, !!localTimeline?.hasEnvironment), liveShown = !!localTimeline?.hasEnvironment && mode === "design";
+  const testTraffic = useTestTraffic({ sessionID: sessionIDRef.current, live, environment: localTimeline?.hasEnvironment && !localBuilding ? `${localTimeline.generation} ${localTimeline.startedAt ?? ""}` : null,
+    paths: JSON.stringify(journeys), designKey: simulationInputKey, version: assessForFlow, inWords: refusalInWords });
+  useEffect(() => { dropTestTraffic.current = testTraffic.drop; });
   const connections = useConnectionAnswers(doc, sessionIDRef.current, { regions: workloadNow.regions, network_ranges: workloadNow.network_ranges });
   // A test of the drawing as it is now has the same list, and has it first: no mark contradicts the results beside it.
   const problems = currentTest?.result.problems ?? connections.problems;
@@ -1598,7 +1619,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
   const dnsTarget = authoredVisibleNodes.find((n) => n.id === architectureDns?.To);
   // The client represents the workload's internet sentinel. Saved DNS intent also
   // makes it visible in Design; it is never submitted as a cloud resource.
-  const internetDisplayID = "traffic-display:internet";
+  const internetDisplayID = INTERNET_DISPLAY_ID;
   const clientAnchor = dnsTarget ?? internetTarget;
   const boxesDrawn = authoredVisibleNodes.some((n) => containerRank(n.data.serviceID) > 0);
   const clientHeight = boxesDrawn ? 64 : 93; // a card says less in the view with the network
@@ -1739,26 +1760,6 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
   const room = roomAround(sticksOut(shownEdges, displayNodes), rulersShown);
   useEffect(() => { roomRef.current = room; });
 
-  // Live journeys (PC-172): assess the design as it is now (so the static answer is for this very
-  // design), then ask the server to run the chosen journeys and compare.
-  const runJourneysLive = async (ids: string[], request: LiveRequest) => {
-    const design = designRef.current;
-    setLiveBusy(true);
-    setLiveError(null);
-    try {
-      const inputKey = simulationInputKey;
-      const assessed = await assessDesign(serialize(nodes, edges), buildWorkload(workloadForm));
-      const out = await runLiveJourneys(sessionIDRef.current, assessed.version_number, ids.map((id) => ({ id, request })));
-      if (designRef.current !== design) return;
-      setLiveReport({ inputKey, journeys: out.journeys });
-    } catch (e) {
-      if (designRef.current !== design) return;
-      setLiveError(refusalInWords(e instanceof Error ? e.message : String(e)));
-    } finally {
-      setLiveBusy(false);
-    }
-  };
-
   // ---- PC-173: the local environment has the place beside the drawing, unless the settings of a service have it.
   const libraryShown = showLibrary && !(smallWindow && (inspectorOpen || showWorkloadForm || local.shown));
   const localNameOf = namesWithKind(nodes.map((n) => ({ id: n.id, name: n.data.label, kind: n.data.serviceID ? labelForService(n.data.serviceID) : "" })));
@@ -1770,9 +1771,30 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
     if (!network && containerRank(part.data.serviceID)) showNetwork(true); // or it is not on the drawing
     openSettings(id);
   };
+  // The bar comes over the drawing when the environment runs.
+  useEffect(() => {
+    if (!liveShown || ownView.current) return;
+    const frame = requestAnimationFrame(() => void fitIfCut());
+    return () => cancelAnimationFrame(frame);
+  }, [liveShown, fitIfCut]);
+  // The part that is the cause: its settings open, and it stands in the middle of what is left of the drawing.
+  const showOnDrawing = (id: string) => {
+    showLocalPart(id);
+    ownView.current = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => void fitView({ nodes: [{ id }], minZoom: Math.max(getZoom(), 0.9), maxZoom: Math.max(getZoom(), 0.9), duration: quickly(400) })));
+  };
+  // A test is watched, so its path is brought into view when a part of it is not. Otherwise nothing moves.
+  const showPath = (ids: string[]) => {
+    const stage = wrapperRef.current?.getBoundingClientRect(), bar = wrapperRef.current?.querySelector(".live-bar")?.getBoundingClientRect();
+    const boxes = ids.flatMap((id) => { const box = wrapperRef.current?.querySelector(`.react-flow__node[data-id="${CSS.escape(displayID(id))}"]`)?.getBoundingClientRect(); return box ? [box] : []; });
+    if (!stage || boxes.every((b) => b.left >= stage.left && b.right <= stage.right && b.top >= stage.top && b.bottom <= (bar?.top ?? stage.bottom))) return;
+    if (!ownView.current) return void fitCanvas();
+    void fitView({ nodes: ids.map((id) => ({ id: displayID(id) })), padding: roomNow(), maxZoom: Math.max(getZoom(), 0.6), duration: quickly(500) });
+  };
   const localFailure = selectedNode && local.view?.timeline.nodes[selectedNode.id]?.failure;
 
   return (
+    <LiveTrafficContext value={liveShown ? live : NO_TRAFFIC}>
     <div className="app-shell">
       <a href="#main-content" className="skip-link button-link" onClick={(e) => { e.preventDefault(); document.getElementById("main-content")?.focus(); }}>Skip to workspace</a>
       <main className="workspace-main" id="main-content" tabIndex={-1}>
@@ -1935,6 +1957,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
             <Background gap={12} size={1} color="var(--line-strong)" />
             <Controls fitViewOptions={{ padding: room, maxZoom: 1 }} onZoomIn={() => { ownView.current = true; }} onZoomOut={() => { ownView.current = true; }} onFitView={() => { ownView.current = false; }} />
             {rulersShown && <RulerLines rulers={rulers} onGone={() => wrapperRef.current?.focus()} />}
+            {liveShown && <LiveHeads />}
             {placing.marks && <SnapLines marks={placing.marks} />}
           </ReactFlow>
           {rulersShown && <Rulers rulers={rulers} extent={pickedArea} />}
@@ -1949,6 +1972,9 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
             <div className="canvas-view-hint" data-testid="next-step" data-next={(pickingPath === null && !currentTest) || undefined}>{pickingPath !== null ? "Click services in the order traffic reaches them."
               : resultsOld ? <span role="status" data-testid="results-stale">{DESIGN_CHANGED}</span> : next}</div>
           )}
+        {liveShown && nodes.length > 0 && <LiveBar live={live} traffic={testTraffic} building={localBuilding ? statusLine(localTimeline!) : undefined} folded={liveFolded}
+          onFold={(folded) => { foldLive(folded); browserSession.set(LIVE_FOLDED, folded ? "yes" : "no"); }}
+          nameOf={labelForNode} onShow={showOnDrawing} onStart={showPath} onDescribe={() => openWorkload("paths")} />}
         {/* Always in the page, so that a screen reader hears the offer. */}
         <div className="undo-offer" role="status" data-testid="undo-offer" data-shown={!!undoOffer}>
           {undoOffer && <><span>{undoOffer.what}</span>{undoOffer.offer && <button onClick={takeOffer}>{undoOffer.offer.label}</button>}{undoOffer.before && <button onClick={undoRemoval} title={`Undo with ${KEY.undo}, and redo with ${KEY.redo}`}>Undo</button>}<button className="icon-action quiet-action" aria-label="Dismiss" onClick={() => setRemoved(null)}>×</button></>}
@@ -2000,8 +2026,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
           <LiveJourneysSection
             journeys={(buildWorkload(workloadForm).journeys ?? []).map((j) => ({ id: j.id, name: j.name ?? j.id }))}
             ready={!isBusy(local.view.timeline.status)} nameOf={(id) => localNameOf(id) ?? labelForNode(id)}
-            busy={liveBusy} report={liveReport?.journeys ?? null} stale={!!liveReport && liveReport.inputKey !== simulationInputKey} error={liveError}
-            onRun={(ids, request) => void runJourneysLive(ids, request)}
+            traffic={testTraffic} stale={!!testTraffic.report && testTraffic.report.designKey !== simulationInputKey}
             onJumpToNode={showLocalPart} />
           <details data-testid="local-faults">
             <summary>Faults on your machine</summary>
@@ -2018,7 +2043,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
           key={selectedNode.id}
           node={selectedNode}
           onClose={() => setSelectedNodeID(null)}
-          lead={localFailure && <LocalProblem failure={localFailure} changed={local.changed} text={(s) => serverText(s, labelForNode)} onBuild={() => { showLocal(); local.build(); }} onBack={showLocal} />}
+          lead={<>{liveShown && <LivePartNote id={selectedNode.id} nameOf={labelForNode} />}{localFailure && <LocalProblem failure={localFailure} changed={local.changed} text={(s) => serverText(s, labelForNode)} onBuild={() => { showLocal(); local.build(); }} onBack={showLocal} />}</>}
           onDelete={() => deleteServices([selectedNode.id])}
           onDuplicate={() => parts.duplicate([selectedNode.id])}
           nodes={nodes.map((n) => ({ ...n, data: { ...n.data, subnetFact: factByNode.get(n.id) } }))}
@@ -2078,6 +2103,7 @@ function CanvasInner({ opened, openFile }: { opened: OpenedProject; openFile: (t
       {parts.menu && parts.chosen.length > 0 && <PartsMenu at={parts.menu} count={parts.chosen.length} name={parts.chosen.length > 1 ? `${parts.chosen.length} parts` : nodes.find((n) => n.id === parts.chosen[0])?.data.label ?? ""}
         onDuplicate={() => parts.duplicate()} onSettings={() => openSettings(parts.chosen[0])} onDelete={parts.remove} onLine={parts.line} onClose={parts.closeMenu} />}
     </div>
+    </LiveTrafficContext>
   );
 }
 

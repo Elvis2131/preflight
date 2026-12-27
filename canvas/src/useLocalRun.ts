@@ -41,6 +41,13 @@ export function useLocalRun({ sessionID, docKey, design, empty, covered }: { ses
     return () => { closed = true; close(); };
   }, [open, active, sessionID]);
 
+  // An environment that was running before this page was opened is followed at once.
+  useEffect(() => {
+    let closed = false;
+    void getLocalView(sessionID).then((v) => { if (!closed && v.active) setView((was) => was ?? v); }).catch(() => undefined);
+    return () => { closed = true; };
+  }, [sessionID]);
+
   // What this computer lacks is asked when the panel opens, and again as long as something is missing: the message goes
   // away by itself when Docker has started, at the latest when the person comes back to this page.
   const missing = needs.length > 0;

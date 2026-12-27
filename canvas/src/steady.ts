@@ -1,7 +1,7 @@
 // steady.ts: the page makes the list of cards and arrows again at every step of a drag. One that looks the same as
 // before keeps its object, so that the browser only draws what changed, also when a design has hundreds of services.
 
-function alike(a: unknown, b: unknown): boolean {
+export function alike(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== "object" || typeof b !== "object" || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
   const keys = Object.keys(a);

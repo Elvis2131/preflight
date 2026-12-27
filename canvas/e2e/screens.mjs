@@ -35,6 +35,15 @@ const stream = (view) => (route) => route.fulfill({ status: 200, contentType: "t
 const LIVE = { journeys: [{ journeyId: "web", name: "Open the shop", mismatches: 1, requestSent: true, timingLabel: "on this machine", evidenceTier: "local", startedAt: "2026-01-01T00:00:00Z",
   hops: [{ from: "aws_lb.web", to: "aws_eks_cluster.app", static: { evaluated: true, allowed: true }, live: { from: "", to: "", status: "failed", reason: "Connection refused" }, verdict: "mismatch", explanation: "The design allows it." }] }] };
 
+const LIVE_SEND = { method: "GET", path: "/", port: 0 };
+const OFFERS = { offers: [
+  { id: "web", name: "Open the shop", path: ["aws_lb.web", "aws_eks_cluster.app", "aws_db_instance.db"], kind: "request", node_id: "aws_eks_cluster.app", node_name: "App", send: LIVE_SEND, from: "default" },
+  { id: "orders", name: "Orders are stored", path: ["aws_eks_cluster.app", "aws_db_instance.db"], kind: "message", node_id: "aws_eks_cluster.app", node_name: "App", topic_label: "Topic", send: { ...LIVE_SEND, topic: "orders", messages: ['{"item": 1}', "{item"] }, from: "sample" },
+] };
+const PROBLEM = { nodeId: "aws_eks_cluster.app", kind: "stopped", says: "App stopped: KeyError: 'id'", detail: "KeyError: 'id'", log: ["reading the order", "KeyError: 'id'"], at: "2026-01-01T00:01:00Z" };
+const FRAME = { seq: 1, at: PROBLEM.at, reset: true, ready: true, parts: [{ nodeId: PROBLEM.nodeId, problem: PROBLEM }],
+  test: { id: "t1", journeyId: "web", startedAt: "2026-01-01T00:00:30Z", outcome: "stopped", says: PROBLEM.says, culprit: PROBLEM, steps: [{ from: "aws_lb.web", to: "aws_eks_cluster.app", state: "failed", reason: PROBLEM.says }, { from: "aws_eks_cluster.app", to: "aws_db_instance.db", state: "not_reached" }] } };
+
 const EXPORT = { id: "e1", included: [{ node_id: "aws_vpc.main", service_id: "aws_vpc" }], openValues: [{ name: "region", what: "The AWS region to deploy to, such as us-east-1." }], unverified: [], checks: ["Every subnet has a route table"], files: ["main.tf", "ci.yml"],
   omitted: [{ node_id: "aws_eks_cluster.app", service_id: "aws_eks_cluster", reason: "Preflight cannot write Terraform for this service yet" }, { node_id: "aws_lb.web", service_id: "aws_lb", reason: "a subnet. The drawing puts it in none", incomplete: true },
     { node_id: "aws_db_instance.db", service_id: "aws_db_instance", reason: "Its number of instances, 3, is not in the code. The code has one for each one that is drawn", incomplete: true, not_in_code: true }],
@@ -639,9 +648,10 @@ async function localEnvironment(page, look) {
     await page.getByTestId("local-problem").getByRole("button", { name: "Local environment" }).click();
     await panel.getByTestId("local-run-close").click();
   });
-  let now = localRun("running", [step("plan", "Plan the design", "running")]);
+  let now = localRun("running", [step("plan", "Plan the design", "running")]), traffic = { seq: 0, at: PROBLEM.at, reset: true, ready: true };
   await during(page, {
-    "**/local/check": json({ needs: [] }), "**/local/stream": stream(() => now), "**/local": (route) => json(now)(route), "**/journeys/live": json(LIVE), "**/catalog/local-faults": json(FAULTS),
+    "**/local/check": json({ needs: [] }), "**/local/stream": stream(() => now), "**/local": (route) => json(now)(route), "**/journeys/live": json(LIVE), "**/journeys/live?*": json(OFFERS), "**/catalog/local-faults": json(FAULTS),
+    "**/local/traffic": (route) => route.fulfill({ status: 200, contentType: "text/event-stream", body: `retry: 200\nevent: frame\ndata: ${JSON.stringify(traffic)}\n\n` }),
     "**/loadtests/local": json({ runId: "l1" }), "**/loadtests/local/l1": json({ ...LOAD, status: "running" }),
   }, async () => {
     await tool(page, "open-local-run");
@@ -651,6 +661,18 @@ async function localEnvironment(page, look) {
     now = READY_RUN;
     await page.getByTestId("local-toast").waitFor();
     await look("a local environment that is done, seen from the settings of a service");
+    const bar = page.getByTestId("live-bar");
+    await bar.getByTestId("live-edit").click();
+    await look("the message of a test that is only a guess");
+    if (await bar.getByTestId("live-path").count()) {
+      await bar.getByTestId("live-path").selectOption("orders");
+      await look("messages of a test, one of them no JSON");
+    }
+    await page.keyboard.press("Escape");
+    traffic = FRAME;
+    await bar.getByTestId("live-log").click();
+    await look("a test that stopped, with the log of the service");
+    await page.keyboard.press("Escape");
     await page.getByTestId("local-toast").getByRole("button", { name: "Show" }).click();
     await openAll(panel);
     await panel.getByTestId("live-journey-all").check();

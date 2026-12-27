@@ -10,8 +10,12 @@ import { AwsIcon } from "./AwsIcon";
 import { EndpointMark } from "./EndpointMark";
 import { groupIcon, labelForService } from "./awsIcons";
 import { ServiceMark } from "./ServiceMark";
+import { StatusIcon } from "./StatusMark";
 import { AvailabilityLine } from "./ServiceAvailabilityNote";
 import { APP_LINK_STATE_LABELS, appLinkState, isLinkable } from "./appLink";
+import { problemWords } from "./liveFeed";
+import type { TrafficProblem } from "./liveTraffic";
+import { useLivePart } from "./useLiveTraffic";
 
 // GoldenNode is the ONE custom node component every golden vocabulary type renders
 // through — deliberately one component, not eleven. The palette restriction (PC-85's
@@ -60,7 +64,8 @@ function outwards(border: string, width: number) {
   return { border, width: width + 2 * more, margin: -more };
 }
 
-export function GoldenNode({ data, selected, isConnectable, width }: NodeProps<GoldenNodeType>) {
+export function GoldenNode({ id, data, selected, isConnectable, width }: NodeProps<GoldenNodeType>) {
+  const live = useLivePart(data.trafficExternal ? "internet" : id);
   const { border, background } = simStateStyle(data.simState);
   // A VPC/subnet is drawn as a container (PC-105): a translucent dashed box that fills
   // the node's own width/height, so resources can be dropped inside it.
@@ -112,7 +117,7 @@ export function GoldenNode({ data, selected, isConnectable, width }: NodeProps<G
   // A part that a service uses, put on the drawing by hand: there to be seen, and quieter than the services.
   if (isConfigurationNode({ data } as Node<CanvasNodeData>)) {
     const { endpoint } = data, kind = endpoint?.kind_name ? endpoint.kind_name.charAt(0).toUpperCase() + endpoint.kind_name.slice(1) : labelForService(data.serviceID!);
-    return <div data-service-id={data.serviceID} className="part-card" data-selected={selected} title={endpoint?.says ?? data.summary?.all} style={state ? outwards(border, 180) : undefined}>
+    return <div data-service-id={data.serviceID} className="part-card" data-selected={selected} title={endpoint?.says ?? data.summary?.all} style={{ ...(state && outwards(border, 180)), opacity: live.aside ? ASIDE : undefined }}>
       {statePill}
       {problemMark}
       <ArrowHandles isConnectable={isConnectable} />
@@ -129,7 +134,8 @@ export function GoldenNode({ data, selected, isConnectable, width }: NodeProps<G
   // legible) — a journey highlight must never mask that a node is also killed.
   // The ring of a card that is picked is a shadow too. A thicker border would make the card larger, and the browser would
   // measure it again in the middle of a drag.
-  const ring = !state && selected, journeyRing = data.journeyOnPath ? `0 0 0 ${ring ? 4 : 3}px var(--purple-ink)` : undefined;
+  const ring = !state && selected, around = live.problem ? "var(--danger-ink)" : data.journeyOnPath ? "var(--purple-ink)" : undefined;
+  const journeyRing = around && `0 0 0 ${ring ? 4 : 3}px ${around}`;
   const baseShadow = [ring && "0 0 0 1px var(--accent)", journeyRing ?? "0 2px 0 var(--line), 0 3px 5px rgba(24,32,51,0.04)"].filter(Boolean).join(", ");
   // loadNote (PC-127): a diagonal hatch, distinct from any simState color, for a
   // component core.ComponentLoad gave no utilisation for (no declared capacity, or not
@@ -147,7 +153,7 @@ export function GoldenNode({ data, selected, isConnectable, width }: NodeProps<G
         borderRadius: 10,
         ...outwards(ring ? "1px solid var(--accent)" : border, 220),
         background: fill,
-        opacity: data.trafficDimmed && !state ? 0.4 : undefined,
+        opacity: data.trafficDimmed && !state ? 0.4 : live.aside ? ASIDE : undefined,
         boxSizing: "border-box",
         fontSize: 13,
         boxShadow: baseShadow,
@@ -178,7 +184,8 @@ export function GoldenNode({ data, selected, isConnectable, width }: NodeProps<G
       )}
       {/* That an app can be linked is said in the settings, not on every card. */}
       {isLinkable(data.nodeType) && data.appLink && <AppLinkBadge data={data} />}
-      {data.localRun && <LocalStateChip run={data.localRun} />}
+      {/* In the place of the line that says that it runs, so that nothing on the drawing moves. */}
+      {live.problem ? <LiveProblemChip problem={live.problem} /> : data.localRun && <LocalStateChip run={data.localRun} />}
       {typeof data.utilization === "number" && (
         <div className="node-load">
           <div><div style={{ width: `${Math.min(data.utilization, 1) * 100}%`, background: utilizationColor(data.utilization) }} /></div>
@@ -236,6 +243,14 @@ function AppLinkBadge({ data }: { data: CanvasNodeData }) {
       {state === "failed" ? "⚠ " : ""}{APP_LINK_STATE_LABELS[state]}
     </div>
   );
+}
+
+// During a test, what is not on its path steps back.
+const ASIDE = 0.45;
+
+// The part that is the cause, in the server's words. All of them are in the settings of the part.
+function LiveProblemChip({ problem }: { problem: TrafficProblem }) {
+  return <div className="live-problem-chip" data-testid="live-problem-chip" data-kind={problem.kind} title={problem.says}><StatusIcon shape="bad" /><span>{problemWords(problem)}</span></div>;
 }
 
 // LocalStateChip (PC-173): grey while the box waits for its turn, accent while it builds, green
