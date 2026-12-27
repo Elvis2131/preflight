@@ -201,6 +201,86 @@ func TestLive_LinkedCodeRunsAsAFunction(t *testing.T) {
 	l.gone()
 }
 
+// liveProgram is a program that talks to AWS Lambda itself, as one in Go or Rust does. It ignores the command that Preflight asks with,
+// and it gives up where a variable is missing, so only the second question can tell that it works.
+const liveProgram = `import json, os, sys, urllib.parse, urllib.request
+
+results = os.environ.get("RESULTS_URL") or sys.exit("RESULTS_URL is not set")
+work = "http://" + os.environ["AWS_LAMBDA_RUNTIME_API"] + "/2018-06-01/runtime/invocation/"
+while True:
+    with urllib.request.urlopen(work + "next") as r:
+        call, event = r.headers["Lambda-Runtime-Aws-Request-Id"], json.load(r)
+    if "detail" in event:
+        form = {"Action": "SendMessage", "Version": "2012-11-05", "MessageBody": "event " + event["detail"]["text"]}
+        urllib.request.urlopen(results, urllib.parse.urlencode(form).encode()).close()
+    urllib.request.urlopen(work + call + "/response", b"{}").close()
+`
+
+// An event bus starts a function, whose program ends when its variables are missing. A queue starts another one, and the message that one
+// cannot read moves to the queue for failed messages. The messages go in one after the other: a function that fails gets its whole batch
+// again, so a good message in the same batch would move with the bad one.
+func TestLive_EventsStartAFunctionAndFailingMessagesMove(t *testing.T) {
+	l := newLiveRun(t, liveServer(t, "PREFLIGHT_FLOCI_WITH_DOCKER"))
+	doc := liveDesign(t)
+	program := &doc.Nodes[2]
+	program.Label = "Fleetdev functions program"
+	program.AppLink = liveApp(t, map[string]string{"main.py": liveProgram, "Dockerfile": "FROM python:3.14-alpine\nCOPY main.py /\nENTRYPOINT [\"python\", \"/main.py\"]\n"})
+	program.AppLink.EnvMap = doc.Nodes[3].AppLink.EnvMap
+	fails := strings.Replace(strings.Replace(liveHandler, "VERSION", "read", 1), "        sqs.send", "        if r[\"body\"] == \"broken\":\n            raise ValueError(\"cannot read this\")\n        sqs.send", 1)
+	if err := os.WriteFile(filepath.Join(doc.Nodes[3].AppLink.Source.Path, "app.py"), []byte(fails), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc.Nodes = append(doc.Nodes,
+		core.CanvasNode{ID: "failed", Type: core.NodeTypeQueueStream, ServiceID: "aws_sqs_queue", Label: "Fleetdev functions failed", Capability: map[string]string{}},
+		core.CanvasNode{ID: "bus", Type: core.NodeTypeQueueStream, ServiceID: "aws_cloudwatch_event_bus", Label: "Fleetdev functions bus", Capability: map[string]string{}})
+	doc.Edges = append(doc.Edges,
+		core.CanvasEdge{ID: "e3", Type: core.EdgeTypeRoutesTo, From: "incoming", To: "failed"},
+		core.CanvasEdge{ID: "e4", Type: core.EdgeTypeRoutesTo, From: "bus", To: "web"},
+		core.CanvasEdge{ID: "e5", Type: core.EdgeTypeRoutesTo, From: "web", To: "results"})
+	evs := l.build(doc)
+	for _, want := range []string{"Asking your Floci server whether it can run Fleetdev functions program with its variables",
+		"Fleetdev functions program runs as a function and is started by Fleetdev functions bus.",
+		"Fleetdev functions writer runs as a function and is started by Fleetdev functions incoming."} {
+		if !said(evs, want) {
+			t.Errorf("nothing says %q", want)
+		}
+	}
+
+	bus := regexp.MustCompile(`"Name":"(preflight-[^"]*bus[^"]*)"`).FindStringSubmatch(l.call("AWSEvents.ListEventBuses", "{}"))
+	if bus == nil {
+		t.Fatal("there is no event bus")
+	}
+	l.call("AWSEvents.PutEvents", `{"Entries":[{"Source":"fleetdev","DetailType":"said","Detail":"{\"text\":\"hello\"}","EventBusName":"`+bus[1]+`"}]}`)
+	send := func(body string) {
+		l.sqs("SendMessage", url.Values{"QueueUrl": {l.queue("incoming")}, "MessageBody": {body}})
+	}
+	send("whole")
+	want := map[string]string{"event hello": "results", "read whole": "results", "broken": "failed"}
+	for end := time.Now().Add(5 * time.Minute); len(want) > 0 && time.Now().Before(end); time.Sleep(time.Second) {
+		for _, name := range []string{"results", "failed"} {
+			q := l.queue(name)
+			got := l.sqs("ReceiveMessage", url.Values{"QueueUrl": {q}, "MaxNumberOfMessages": {"10"}})
+			for _, m := range regexp.MustCompile(`(?s)<Message>.*?</Message>`).FindAllString(got, -1) {
+				body := regexp.MustCompile(`<Body>([^<]*)</Body>`).FindStringSubmatch(m)[1]
+				if want[body] == name {
+					t.Logf("%s: %q is in %s", time.Now().Format("15:04:05"), body, name)
+					delete(want, body)
+					if body == "read whole" {
+						send("broken")
+					}
+				} else {
+					t.Errorf("%q is in %s, for the second time or by mistake", body, name)
+				}
+				l.sqs("DeleteMessage", url.Values{"QueueUrl": {q}, "ReceiptHandle": regexp.MustCompile(`<ReceiptHandle>([^<]*)</ReceiptHandle>`).FindStringSubmatch(m)[1:]})
+			}
+		}
+	}
+	for body, name := range want {
+		t.Errorf("%q never came to %s", body, name)
+	}
+	l.gone()
+}
+
 // PREFLIGHT_FLOCI_WITHOUT_DOCKER is the address of a Floci server that was started without access to Docker.
 func TestLive_WhereTheServerRunsNoFunctionsTheCodeRunsInAContainer(t *testing.T) {
 	l := newLiveRun(t, liveServer(t, "PREFLIGHT_FLOCI_WITHOUT_DOCKER"))
@@ -274,6 +354,23 @@ func (l *liveRun) get(path string) string {
 	return string(b)
 }
 
+// call is a call to one of the services that take JSON.
+func (l *liveRun) call(target, body string) string {
+	l.t.Helper()
+	req, err := http.NewRequest(http.MethodPost, l.endpoint+"/", strings.NewReader(body))
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	req.Header = http.Header{"Content-Type": {"application/x-amz-json-1.1"}, "X-Amz-Target": {target}}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return string(b)
+}
+
 // gone stops the environment and looks whether anything is left of it.
 func (l *liveRun) gone() {
 	l.t.Helper()
@@ -286,17 +383,7 @@ func (l *liveRun) gone() {
 			l.t.Errorf("a function with %q in its name is left: %s", name, left)
 		}
 	}
-	req, err := http.NewRequest(http.MethodPost, l.endpoint+"/", strings.NewReader("{}"))
-	if err != nil {
-		l.t.Fatal(err)
-	}
-	req.Header = http.Header{"Content-Type": {"application/x-amz-json-1.1"}, "X-Amz-Target": {"Logs_20140328.DescribeLogGroups"}}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		l.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if logs, _ := io.ReadAll(resp.Body); !strings.Contains(string(logs), "logGroups") || strings.Contains(string(logs), "preflight-ask-") {
+	if logs := l.call("Logs_20140328.DescribeLogGroups", "{}"); !strings.Contains(logs, "logGroups") || strings.Contains(logs, "preflight-ask-") {
 		l.t.Errorf("the log of a question is left: %s", logs)
 	}
 	out, _ := exec.Command("docker", "ps", "-a", "--filter", "label=preflight.run", "--format", "{{.Names}}").Output()

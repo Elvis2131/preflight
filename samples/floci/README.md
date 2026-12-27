@@ -30,6 +30,6 @@ every program on your computer, the code of every function, and a web page that 
 The filter cannot refuse a container that asks for full rights. So do not open the ports to your network, and stop it when you do not
 need it.
 
-With Docker Engine on Linux, set `DOCKER_FILTER_USER` to `65534:<id of the group docker>`. If you also link code that runs as a
-container, as the fleet tracking sample does, add `172.17.0.1:4566:4566`, the address of Docker's bridge, to the ports of `floci`.
-Every container on your computer can then call it.
+This was tried with Docker Desktop on macOS, and not yet with Docker Engine on Linux. There, set `DOCKER_FILTER_USER` to
+`65534:<id of the group docker>`. If you also link code that runs as a container, as the fleet tracking sample does, add
+`172.17.0.1:4566:4566`, the address of Docker's bridge, to the ports of `floci`. Every container on your computer can then call it.

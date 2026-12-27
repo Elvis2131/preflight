@@ -424,7 +424,10 @@ program (Go, Rust), the question reaches their code, with an empty batch of reco
 code does at its start, it then does in the local copy too. A program that gives no answer in 20 seconds makes the build that much
 longer. It does not run as a function, also when it is only slow to start, and the sentence says no more than that.
 
-**Not proven yet:** that code really runs. No server with access to Docker was at hand; `TestLive_LinkedCodeRunsAsAFunction` is the test
-for one (`PREFLIGHT_FLOCI_WITH_DOCKER`).
+**Tried on 2026-12-27** with `samples/floci` in Docker Desktop on macOS. Code from a linked folder ran as a function and was started by a
+queue, a stream and an event bus. New code replaced the old in a second build. A program that ends when its variables are missing ran
+after the second question. A message that a function could not read moved to the queue for failed ones after 3 tries. The fleet tracking
+sample passed all 13 steps of its own check. After Stop no function, trigger or container was left. The live tests are in
+`validate/pipeline/functions_live_test.go` (`PREFLIGHT_FLOCI_WITH_DOCKER`); CI does not run them. **Not tried:** Docker Engine on Linux.
 
 **Revisit trigger:** Floci says directly whether it can run functions, or can run them without access to Docker.
