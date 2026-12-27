@@ -81,6 +81,14 @@ describe("LocalRunPanel", () => {
     expect(html).not.toContain("example.com");
     expect(panel(timeline({ status: "ready", hasEnvironment: true }))).not.toContain("local-open");
   });
+  it("puts what can be opened first, and folds the notices when there are more than one", () => {
+    const open = [{ nodeId: "aws_s3_bucket.a", url: "http://127.0.0.1:55001" }];
+    const html = (notices: string[]) => panel(timeline({ status: "ready", hasEnvironment: true, open, notices }));
+    const two = html(["Every rule takes all messages.", "Worker runs as a container."]);
+    expect(two).toContain("<summary>2 things to know about this environment</summary>");
+    expect(two.indexOf("Open Files")).toBeLessThan(two.indexOf("Every rule takes all messages."));
+    expect(html(["Every rule takes all messages."])).not.toContain("things to know");
+  });
   it("offers the sample code while there is some to use and nothing is being built", () => {
     const offer = (parts: number, t = timeline({})) => panel(t, {}, { parts, onUse: nothing });
     expect(offer(5)).toContain("There is sample code for 5 parts of this design.");

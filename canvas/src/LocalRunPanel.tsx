@@ -51,10 +51,10 @@ export function LocalRunPanel({ run, hidden, nameOf, inNames, sample, onShow, on
       {run.error && <p role="alert" className="local-run-error" data-testid="local-run-error">{text(run.error)}</p>}
       {t && !lacking && t.status !== "running" && t.pendingChanges && t.status !== "ready" && <p className="local-run-note" data-testid="local-run-pending">Your changes are built when you pause.</p>}
       {t?.status === "idle" && !lacking && <p className="local-run-note">Builds this design in a local AWS on this computer, so that you can send it real requests. Nothing reaches your AWS account. The first time takes some minutes, because it is downloaded.</p>}
-      {t && !lacking && t.notices.map((n) => <p key={n} className="local-run-note" data-testid="local-run-notice">{n}</p>)}
+      {t && !lacking && !run.stopping && <OpenApps apps={openAppsOf(t)} nameOf={nameOf} />}
+      {t && !lacking && <Notices said={t.notices} />}
       {t && !lacking && <Functions told={functionsOf(t)} />}
       {t && !lacking && <LeftOut parts={leftOutOf(t)} nameOf={nameOf} onShow={onShow} />}
-      {t && !lacking && !run.stopping && <OpenApps apps={openAppsOf(t)} nameOf={nameOf} />}
       {t && !lacking && !busy && !run.starting && !run.stopping && !!sample?.parts && <div className="local-sample" data-testid="local-sample">
         <p>{sampleOffer(sample.parts)}</p>
         <button onClick={() => { sample.onUse(); heading.current?.focus({ preventScroll: true }); }}>Use the sample code</button>
@@ -163,6 +163,12 @@ function OpenApps({ apps, nameOf }: { apps: OpenApp[]; nameOf: (id: string) => s
     <div className="button-row">{shown.map((a) => <PageLink key={a.nodeId} href={a.url} title={a.url}>Open {a.name}</PageLink>)}</div>
     {shown.flatMap((a) => (a.others ?? []).map((o) => <p key={a.nodeId + o.port} className="local-run-note">Port {o.port} of {a.name} is at {o.url.replace(/^https?:\/\//, "")}.</p>))}
   </div>;
+}
+
+// What the server says about the environment. More than one of these sentences would push the buttons away.
+function Notices({ said }: { said: string[] }) {
+  const list = said.map((n) => <p key={n} className="local-run-note" data-testid="local-run-notice">{n}</p>);
+  return said.length < 2 ? list : <details className="local-run-fold"><summary>{said.length} things to know about this environment</summary>{list}</details>;
 }
 
 // The code that runs as a function, and what starts each.
