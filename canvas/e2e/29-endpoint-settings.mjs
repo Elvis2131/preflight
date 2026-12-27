@@ -12,6 +12,8 @@ await dialog.waitFor();
 
 // ---- k6 -----------------------------------------------------------------------------------------
 const k6 = dialog.getByTestId("k6-settings");
+// The section stands there before its saved values have arrived.
+await page.waitForFunction(() => document.querySelector('[data-testid="k6-image"]')?.value, null, { timeout: 15000 }).catch(() => undefined);
 check("the k6 section offers the pinned image by default", (await k6.getByTestId("k6-image").inputValue()) === "grafana/k6:2.3.0");
 check("it says why k6 runs here and has no remote option", (await k6.innerText()).includes("Running it on another machine is not offered"));
 await k6.getByTestId("k6-test").click();
@@ -64,7 +66,7 @@ check("the test request reaches the reason worker with the saved choice", (await
 await page.reload();
 await page.waitForTimeout(800);
 await tool(page, "open-settings");
-await page.getByTestId("llm-settings").waitFor();
+await page.getByTestId("llm-kind").waitFor(); // is there once the saved values are
 check("the choice is remembered", (await page.getByTestId("llm-url").inputValue()) === "https://llm.corp.example/v1" && (await page.getByTestId("llm-keyenv").inputValue()) === "PREFLIGHT_LLM_KEY_CORP");
 await page.getByTestId("llm-reset").click();
 await page.getByTestId("llm-saved").waitFor();
