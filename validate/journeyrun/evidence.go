@@ -193,13 +193,13 @@ func count(n int, what string) string {
 func (r *run) seen(ctx context.Context, from, to string) finding {
 	in := r.in
 	certain := in.linked(from) && r.covers(from)
-	if certain {
+	if in.linked(from) { // a call that was noted counts, also where others may be missing
 		for _, c := range r.callsOf(from, to) {
 			if says := r.reached(c); says != "" {
 				return finding{status: Passed, reason: says, at: ended(c), hold: r.isLast(to) && in.linked(to)}
 			}
 		}
-		certain = r.elsewhere(from) == nil // such a call may have been this one
+		certain = certain && r.elsewhere(from) == nil // such a call may have been this one
 	}
 	if in.linked(to) {
 		if f := r.worked(ctx, to, from); f.status != "" {
@@ -475,6 +475,9 @@ func (r *run) notTaken(ctx context.Context, from, to string, waited time.Duratio
 	}
 	if !r.covers(to) {
 		return unseen(r.in.cantTest(from, to))
+	}
+	if slices.ContainsFunc(r.callsOf(to, ""), func(c traffic.Call) bool { return c.Unread && (c.To == from || c.To == "") }) {
+		return unseen(fmt.Sprintf("%s got answers that Preflight cannot read, so nothing here shows whether it took the message from %s.", b, a))
 	}
 	says := fmt.Sprintf("%s showed no sign of a start in %s after %s got the message: it made no call and wrote nothing to its log.", b, waited, a)
 	if r.in.container(to) {
