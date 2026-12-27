@@ -12,6 +12,7 @@ import (
 	"preflight/validate/journeyrun"
 	"preflight/validate/loadtest"
 	"preflight/validate/locallab"
+	"preflight/validate/traffic"
 )
 
 // P1 may not import validate/, so server.LabEvent mirrors locallab.Event by hand. This test lives
@@ -115,7 +116,8 @@ func TestP1MirrorsOfTheRunnerResultTypesHaveNotDrifted(t *testing.T) {
 		"fault result":      {faultinject.Result{}, server.LocalFaultResult{}},
 		"journey hop":       {journeyrun.Hop{}, server.LiveHop{}},
 		"journey entry":     {journeyrun.Entry{}, server.LiveEntry{}},
-		"journey request":   {journeyrun.Request{}, server.LiveRequest{}},
+		"journey request":   {journeyrun.Request{}, server.LiveSend{}},
+		"journey culprit":   {traffic.Problem{}, server.LiveProblem{}},
 	} {
 		if a, b := jsonShape(pair[0]), jsonShape(pair[1]); !reflect.DeepEqual(a, b) {
 			t.Errorf("%s drifted:\n runner: %v\n server: %v", name, a, b)

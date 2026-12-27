@@ -31,10 +31,23 @@ type LiveRequest struct {
 	Port   int    `json:"port"`
 }
 
+// LiveSend mirrors journeyrun.Request: what a test of a journey sends. Port 0 is the first port that the image of the app EXPOSEs.
+// Messages, Topic and Source are for a path that messages go into.
+type LiveSend struct {
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	Body   string `json:"body,omitempty"`
+	Port   int    `json:"port"`
+
+	Messages []string `json:"messages,omitempty"`
+	Topic    string   `json:"topic,omitempty"`
+	Source   string   `json:"source,omitempty"`
+}
+
 // LiveJourneyAsk names a declared journey and the request to send it.
 type LiveJourneyAsk struct {
-	ID      string      `json:"id"`
-	Request LiveRequest `json:"request"`
+	ID      string   `json:"id"`
+	Request LiveSend `json:"request"`
 }
 
 // LiveJourneysRequest is the body of POST /sessions/{id}/journeys/live.
@@ -50,6 +63,18 @@ type LiveHop struct {
 	Status     string `json:"status"` // passed | failed | cant_test_locally
 	Reason     string `json:"reason"`
 	MeasuredMs *int64 `json:"measuredMs,omitempty"`
+	NotReached bool   `json:"notReached,omitempty"`
+}
+
+// LiveProblem mirrors traffic.Problem: the part that is the cause, and what is wrong with it.
+type LiveProblem struct {
+	NodeID string    `json:"nodeId"`
+	Kind   string    `json:"kind"`
+	Says   string    `json:"says"`
+	Detail string    `json:"detail,omitempty"`
+	SeenBy string    `json:"seenBy,omitempty"`
+	Log    []string  `json:"log,omitempty"`
+	At     time.Time `json:"at"`
 }
 
 // LiveEntry mirrors journeyrun.Entry: the request itself and how your app answered it.
@@ -66,6 +91,9 @@ type liveResult struct {
 	Entry       *LiveEntry      `json:"entry,omitempty"`
 	Hops        []LiveHop       `json:"hops"`
 	RequestSent bool            `json:"requestSent"`
+	Outcome     string          `json:"outcome,omitempty"` // passed | stopped | unclear
+	Says        string          `json:"says,omitempty"`
+	Culprit     *LiveProblem    `json:"culprit,omitempty"`
 	TimingLabel string          `json:"timingLabel"`
 	StartedAt   time.Time       `json:"startedAt"`
 	Provenance  core.Provenance `json:"provenance"`
@@ -173,9 +201,9 @@ func (s *Store) RunLiveJourneys(ctx context.Context, sessionID string, in LiveJo
 		declared[j.ID] = j
 	}
 	type ask struct {
-		ID      string      `json:"id"`
-		Path    []string    `json:"path"`
-		Request LiveRequest `json:"request"`
+		ID      string   `json:"id"`
+		Path    []string `json:"path"`
+		Request LiveSend `json:"request"`
 	}
 	var asks []ask
 	for _, j := range in.Journeys {
