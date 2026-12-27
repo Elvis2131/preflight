@@ -294,6 +294,7 @@ func functionStage(t *testing.T, endpoint string) (*AppsStage, locallab.StageEnv
 	live := new(*LiveEnv)
 	s.OnLive = func(l *LiveEnv) { *live = l }
 	s.patience = 5 * time.Second
+	s.HostOS = "darwin" // on Linux it asks Docker which kind it is, wherever these tests run
 	value := func(s string) json.RawMessage { v, _ := json.Marshal(s); return v }
 	e := locallab.StageEnv{Generation: 1, Lab: &locallab.Lab{RunID: "r-1"}, Container: "preflight-locallab-r-1", Result: &locallab.Result{Endpoint: endpoint,
 		Outputs: map[string]json.RawMessage{

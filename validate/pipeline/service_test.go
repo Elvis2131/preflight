@@ -115,7 +115,7 @@ func newService(t *testing.T, doc core.CanvasDocument) (*pipeline.Service, *labR
 		t.Fatal(err)
 	}
 	r := &labRunner{addrs: b.Addresses}
-	s := &pipeline.Service{Debounce: 30 * time.Millisecond, BuildRunner: nil, RunRunner: &dockerOK{}}
+	s := &pipeline.Service{Debounce: 30 * time.Millisecond, LastWord: time.Millisecond, BuildRunner: nil, RunRunner: &dockerOK{}}
 	s.NewLab = func(runID string, emit func(locallab.Event)) *locallab.Lab {
 		l := locallab.NewLab(runID, emit)
 		l.Runner, l.Port, l.StartTimeout = r, fakeFloci(t), 5*time.Second
@@ -283,6 +283,57 @@ func TestService_StopTearsDownAndForgetsTheSession(t *testing.T) {
 	}
 	if err := s.Stop(context.Background(), "s"); err != nil {
 		t.Errorf("a second Stop failed: %v", err)
+	}
+}
+
+// assessd follows an environment and is busy for a moment between two questions. When the runner ends, its last answer has to be
+// that the environment is gone: nobody is there afterwards, and the page would go on to show it as running.
+func TestService_CloseWaitsUntilWhoFollowsHasHeardTheEnd(t *testing.T) {
+	s, _ := newService(t, queueDoc())
+	s.LastWord = 0 // as the product has it
+	if err := s.Submit("s", pipeline.SubmitRequest{Canvas: queueDoc()}); err != nil {
+		t.Fatal(err)
+	}
+	evs := wait(t, s, "s", func(e []locallab.Event) bool { return has(e, locallab.PhaseReady) })
+	after, heard := evs[len(evs)-1].Seq, make(chan struct{})
+	asked := make(chan struct{})
+	go func() {
+		close(asked)
+		for {
+			got := s.Events(context.Background(), "s", after, 20*time.Second)
+			if got.Gone {
+				close(heard)
+				return
+			}
+			after = got.Next
+			time.Sleep(300 * time.Millisecond)
+		}
+	}()
+	<-asked
+	if err := s.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-heard:
+	case <-time.After(50 * time.Millisecond): // only for the goroutine to go on
+		t.Error("the runner ends before it said that the environment is gone")
+	}
+}
+
+// Nobody may be there any more: then it ends all the same, and soon.
+func TestService_CloseDoesNotWaitForWhoIsGone(t *testing.T) {
+	s, _ := newService(t, queueDoc())
+	s.LastWord = 200 * time.Millisecond
+	if err := s.Submit("s", pipeline.SubmitRequest{Canvas: queueDoc()}); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, s, "s", func(e []locallab.Event) bool { return has(e, locallab.PhaseReady) })
+	start := time.Now()
+	if err := s.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d < 200*time.Millisecond || d > 5*time.Second {
+		t.Errorf("it took %s", d)
 	}
 }
 

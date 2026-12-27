@@ -252,6 +252,27 @@ func waitDone(t *testing.T, l *Live) Result {
 	return Result{}
 }
 
+// The page asks once a second and stops at the first answer that is not "running". That answer has to have the result.
+func TestSnapshot_ARunThatHasEndedHasItsResult(t *testing.T) {
+	base := time.Now().UTC()
+	f := &fakeRunner{k6: func(out io.Writer) { out.Write(append(pt("http_reqs", base, 1), '\n')) }}
+	for range 300 {
+		l, err := Start(context.Background(), Deps{Runner: f, Network: "n", RunID: "run1"}, "lt1", "api", okPlan(), "app", 8080, "oversized_pool", 20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := l.Snapshot()
+		for ; r.Status == Running; r = l.Snapshot() {
+			if r.Check.Reasons == nil {
+				t.Fatal("while it runs, the reasons are null in the answer and not an empty list")
+			}
+		}
+		if r.Verdict == nil || r.Check.Reasons == nil || r.Costs.Tag == "" && r.Costs.Why == "" {
+			t.Fatalf("a run that is %s has no result: %+v", r.Status, r)
+		}
+	}
+}
+
 func TestStart_RunsK6InAContainerOnTheAppsNetwork_AndReportsWhatItSaw(t *testing.T) {
 	f := &fakeRunner{k6: func(out io.Writer) {
 		base := time.Now().UTC()
