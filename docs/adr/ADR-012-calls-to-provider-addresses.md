@@ -1,9 +1,12 @@
 # ADR-012: Calls to a provider's own address
 
-- **Status:** Proposed. Implemented, and waiting for the project owner to accept or change it.
-- **Date:** 2026-12-25
+- **Status:** Accepted
+- **Date written:** 2026-12-25
+- **Date decided:** 2026-12-27
+- **Ratified into this log:** 2026-12-27
 - **Provenance:** written by the implementer. It applies the owner's decisions D1 to D9 (ADR-009, ADR-010) to services
-  that have no place in the design's network. The owner asked for the check; the choices below are the implementer's.
+  that have no place in the design's network. The owner asked for the check. The choices below are the implementer's,
+  and the owner accepted them on 2026-12-27.
 
 ## Context
 

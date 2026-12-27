@@ -162,4 +162,4 @@ Bug reports, corrections to a service's facts and pull requests are welcome. Sta
 
 ## License
 
-No license has been chosen yet, so for now all rights are reserved. The AWS icons are Amazon's and have [their own terms](canvas/public/aws-icons/ICONS-LICENSE.md).
+[Apache License 2.0](LICENSE). The AWS icons are Amazon's and have [their own terms](canvas/public/aws-icons/ICONS-LICENSE.md). [NOTICE](NOTICE) names what comes from others.

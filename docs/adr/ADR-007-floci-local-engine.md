@@ -389,7 +389,7 @@ reach AWS, and here it did.
 
 ## Amendment 2026-12-27: linked code runs as a function where the server can run functions
 
-**Status:** Proposed. Changes point 6 of the amendment about types nobody has created there yet.
+**Status:** Accepted on 2026-12-27. Changes point 6 of the amendment about types nobody has created there yet.
 
 **Why:** code that a person linked to a Lambda function ran in a container beside a stand-in, and no queue or stream ever started it. So
 the one thing such a design is about, a message that starts code, could not be tried. Floci runs a function in a container of its own,
