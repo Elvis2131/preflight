@@ -129,6 +129,8 @@ type LiveEnv struct {
 	// Endpoint is Floci as the runner reaches it from the host; Network the Docker network the apps share.
 	Endpoint string
 	Network  string
+	// Region is the one that the local AWS was used in.
+	Region string
 	// Proxy is the Toxiproxy container in front of the managed Floci, or "" (external Floci, no apps).
 	Proxy string
 	// Containers maps a canvas node ID to the container running its app.
@@ -147,7 +149,8 @@ func (a *AppsStage) live(env locallab.StageEnv, network, proxy string, container
 		return
 	}
 	a.OnLive(&LiveEnv{RunID: env.Lab.RunID, Doc: a.Doc, Bundle: a.Bundle, Outputs: generate.OutputValues(env.Result.Outputs),
-		Endpoint: env.Result.Endpoint, Network: network, Proxy: proxy, Containers: containers, Functions: functions})
+		Endpoint: env.Result.Endpoint, Network: network, Proxy: proxy, Containers: containers, Functions: functions,
+		Region: lambdaOf(env).region})
 }
 
 var _ locallab.Stage = (*AppsStage)(nil)
