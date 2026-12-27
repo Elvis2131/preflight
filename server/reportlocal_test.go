@@ -196,29 +196,66 @@ func TestReport_TheLocalRunSectionIsAProjectionOfWhatWasStored_EveryItemTraces_U
 	}
 }
 
-// A function whose linked code ran is not listed as something that nothing runs behind, and not as tested either.
+// A function whose linked code ran is not listed as something that nothing runs behind, and not as tested either. The newest build decides.
 func TestReport_LinkedCodeThatRanAsAFunction(t *testing.T) {
 	store := codePrivacyStore(t)
 	_, runnerURL := attachFullLab(t, store)
 	store.AttachRunner(runnerURL)
 	const node = "aws_lambda_function.api"
-	reason := func(service string) string {
-		store.AppendRunEvent("s", server.RunEvent{Source: "p3", Lab: &server.LabEvent{Generation: 1, Phase: "app_running", Step: "connect_apps", NodeID: node, Service: service, Message: "x"}})
-		if err := store.SubmitLocal(context.Background(), "s", server.LocalSubmit{Canvas: template(t, "local-orders-api").Canvas}); err != nil {
+	const ran, none = "Its linked code ran as a function, but Preflight does not see it run", "Configured locally but nothing runs behind it"
+	submit := func(linked bool) {
+		t.Helper()
+		canvas := template(t, "local-orders-api").Canvas
+		for i := range canvas.Nodes {
+			if canvas.Nodes[i].AppLink = nil; linked && canvas.Nodes[i].ID == node {
+				canvas.Nodes[i].AppLink = &core.CanvasAppLink{Source: core.CanvasAppSource{Kind: "local", Path: t.TempDir()}, Dockerfile: "Dockerfile"}
+			}
+		}
+		if err := store.SubmitLocal(context.Background(), "s", server.LocalSubmit{Canvas: canvas}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	said := func(e server.LabEvent) {
+		store.AppendRunEvent("s", server.RunEvent{Source: "p3", Lab: &e})
+	}
+	connects := func(gen int, status string) {
+		said(server.LabEvent{Generation: gen, Phase: "app_starting", Step: "connect_apps", StepStatus: status, Message: "x"})
+	}
+	runs := func(gen int, service string) {
+		said(server.LabEvent{Generation: gen, Phase: "app_running", Step: "connect_apps", NodeID: node, Service: service, Message: "x"})
+		said(server.LabEvent{Generation: gen, Phase: "ready", Message: "x"})
+	}
+	want := func(when, reason string) {
+		t.Helper()
 		sec, _ := store.BuildLocalRunSection("s")
 		for _, n := range sec.NotTested {
 			if strings.HasSuffix(n.What, "(aws_lambda_function)") {
-				return n.Reason
+				if !strings.HasPrefix(n.Reason, reason) {
+					t.Errorf("%s the report says %q, want %q", when, n.Reason, reason)
+				}
+				return
 			}
 		}
-		return ""
+		t.Errorf("%s the report does not name the function", when)
 	}
-	if got := reason("aws_lambda_function"); !strings.HasPrefix(got, "Its linked code ran as a function, but Preflight does not see it run") {
-		t.Errorf("the report says %q", got)
-	}
-	if got := reason(""); !strings.HasPrefix(got, "Configured locally but nothing runs behind it") {
-		t.Errorf("after a build in which it ran in a container the report says %q", got)
-	}
+
+	submit(true)
+	connects(1, "running")
+	runs(1, "aws_lambda_function")
+	want("after a build in which it ran", ran)
+	store.AppendRunEvent("s", server.RunEvent{Source: "p3", Stop: &server.StopEvent{}})
+	want("after that was stopped", ran)
+
+	submit(false)
+	said(server.LabEvent{Generation: 2, Phase: "failed", Message: "x"})
+	want("without its code, after a build that did not get to the apps,", none)
+	connects(3, "skipped")
+	said(server.LabEvent{Generation: 3, Phase: "ready", Message: "x"})
+	want("after a build without its code", none)
+
+	submit(true)
+	connects(1, "running") // the runner was started again and counts from 1
+	want("after a build in which it did not get to run", none)
+	runs(1, "")
+	want("after a build in which it ran in a container", none)
 }

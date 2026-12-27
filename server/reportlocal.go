@@ -51,7 +51,13 @@ func describeFault(f LocalFault) string {
 func ranAsFunctions(events []RunEvent) map[string]bool {
 	out := map[string]bool{}
 	for _, e := range events {
-		if e.Lab != nil && e.Lab.Phase == "app_running" && e.Lab.NodeID != "" {
+		if e.Lab == nil {
+			continue
+		}
+		if e.Lab.Step == "connect_apps" && (e.Lab.StepStatus == "running" || e.Lab.StepStatus == "skipped") {
+			clear(out) // a later build is at its apps
+		}
+		if e.Lab.Phase == "app_running" && e.Lab.NodeID != "" {
 			out[e.Lab.NodeID] = e.Lab.Service == functionType
 		}
 	}
@@ -218,7 +224,7 @@ func (s *Store) BuildLocalRunSection(sessionID string) (core.ReportLocalRun, boo
 					}
 					why := "Configured locally but nothing runs behind it (api_only), so no traffic can be followed through it; the sandbox can test it."
 					switch {
-					case ran[n.ID]:
+					case ran[n.ID] && n.AppLink != nil: // the newest design may have lost its code in a build that never got to its apps
 						why = "Its linked code ran as a function, but Preflight does not see it run, so no traffic can be followed through it; the sandbox can test it."
 					case m.LocalCoverage == "not_emulated":
 						why = "The local lab does not emulate it at all, so nothing about it was tested; the sandbox can."
