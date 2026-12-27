@@ -231,6 +231,30 @@ func TestRecorder_SaysWhoCalledWhat(t *testing.T) {
 }
 
 // A signature covers the host that the code called. A server that checks it needs that one too, and Floci takes it from this header.
+// The SDK for JavaScript sends a message to the host of the queue's address, so that has to be the one that the code was given.
+func TestRecorder_AQueueThatIsAskedForLeadsBackHere(t *testing.T) {
+	const floci = "http://floci:4566/000000000000/"
+	for name, c := range map[string]struct{ kind, target, body, says, want string }{
+		"by name":      {"application/x-amz-json-1.0", "AmazonSQS.GetQueueUrl", `{"QueueName":"jobs"}`, `{"QueueUrl":"` + floci + `jobs"}`, `{"QueueUrl":"http://floci-api:4566/000000000000/jobs"}`},
+		"all of them":  {"application/x-amz-json-1.0", "AmazonSQS.ListQueues", `{}`, `{"QueueUrls":["` + floci + `jobs","` + floci + `other"]}`, `{"QueueUrls":["http://floci-api:4566/000000000000/jobs","http://floci-api:4566/000000000000/other"]}`},
+		"in XML":       {"application/x-www-form-urlencoded", "", "Action=GetQueueUrl&QueueName=jobs", "<QueueUrl>" + floci + "jobs</QueueUrl>", "<QueueUrl>http://floci-api:4566/000000000000/jobs</QueueUrl>"},
+		"in a message": {"application/x-amz-json-1.0", "AmazonSQS.ReceiveMessage", `{}`, `{"Messages":[{"Body":"` + floci + `jobs"}]}`, `{"Messages":[{"Body":"` + floci + `jobs"}]}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			at, h, _ := recorded(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, c.says) })
+			req := request(t, "POST", at+"/", "floci-api:4566", strings.NewReader(c.body), "Content-Type", c.kind)
+			if c.target != "" {
+				req.Header.Set("X-Amz-Target", c.target)
+			}
+			resp, body := do(t, req)
+			if string(body) != c.want || resp.ContentLength != int64(len(c.want)) {
+				t.Errorf("the code gets %d bytes: %s\nwant %s", resp.ContentLength, body, c.want)
+			}
+			h.want(t, 1)
+		})
+	}
+}
+
 func TestRecorder_SaysWhichHostWasSigned(t *testing.T) {
 	got := map[string][]string{}
 	at, _, _ := recorded(t, func(_ http.ResponseWriter, r *http.Request) {

@@ -200,7 +200,7 @@ func took(c traffic.Call, node string) bool {
 }
 
 // lookups are calls that read what is stored. One that finds nothing got its answer all the same, which a poll of a queue did not.
-var lookups = map[string]bool{"GetItem": true, "BatchGetItem": true, "Query": true, "Scan": true, "GetObject": true, "ListObjectsV2": true}
+var lookups = map[string]bool{"GetItem": true, "BatchGetItem": true, "Query": true, "Scan": true, "GetObject": true, "ListObjects": true}
 
 // brings are the calls that put something into a queue or stream. All others about one, such as those that read it or delete what was read,
 // do not go the way of the arrow.
@@ -303,13 +303,17 @@ func (r *run) worked(ctx context.Context, node, from string) finding {
 	if !r.in.starts(from, node) {
 		return finding{}
 	}
-	if calls := r.newCalls(node, ""); len(calls) > 0 {
-		return finding{status: Passed, at: calls[0].At, hold: last, reason: fmt.Sprintf("%s ran: it made the call %s.", name, calls[0].Operation)}
+	// What it does as it did before the test can be about what it had before. Its log says so, and can be a moment behind.
+	log, calls := r.logOf(ctx, node), r.newCalls(node, "")
+	_, old, _ := r.news(node, log)
+	if all := r.callsOf(node, ""); len(calls) == 0 && old == "" && len(all) > 0 && time.Since(ended(all[0])) >= logGrace {
+		calls = all
 	}
-	if log := r.logOf(ctx, node); len(log) > 0 {
-		if _, old := r.news(node, log); old == "" { // otherwise it may still be at work on what it had before
-			return finding{status: Passed, at: time.Now(), hold: true, reason: name + " ran: it wrote to its log."}
-		}
+	switch {
+	case len(calls) > 0:
+		return finding{status: Passed, at: calls[0].At, hold: last, reason: fmt.Sprintf("%s ran: it made the call %s.", name, calls[0].Operation)}
+	case len(log) > 0 && old == "":
+		return finding{status: Passed, at: time.Now(), hold: true, reason: name + " ran: it wrote to its log."}
 	}
 	return finding{}
 }
@@ -391,7 +395,7 @@ func (r *run) wrong(ctx context.Context, from, to string, f finding, over bool) 
 		return p
 	}
 	// An error in the log of a part of which nobody can say whether it got the test may be about anything.
-	watched := r.watched(from, to)
+	watched := r.watched(from, to) && !r.unread(to, from)
 	if p := r.broken(ctx, to, over && watched); p != nil && (watched || p.Kind == traffic.KindStopped) {
 		return p
 	}
@@ -428,7 +432,7 @@ func (r *run) broken(ctx context.Context, node string, over bool) *traffic.Probl
 func (r *run) diagnose(ctx context.Context, node string, calls []traffic.Call) *traffic.Problem {
 	stop, log := r.in.Evidence.Stopped(ctx, node), r.logOf(ctx, node)
 	if stop == nil {
-		log, _ = r.news(node, log)
+		log, _, _ = r.news(node, log)
 	}
 	return traffic.Diagnose(traffic.Facts{Node: node, Name: r.in.name, Stop: stop, Calls: calls, Log: r.lastWords(ctx, node, stop, log), At: time.Now().UTC()})
 }
@@ -448,6 +452,11 @@ func (r *run) watched(from, to string) bool {
 		return r.in.asked(from) && r.covers(to)
 	}
 	return r.in.Evidence != nil && r.in.starts(from, to)
+}
+
+// unread reports whether a part got answers that Preflight cannot read, which may have brought it what from has for it.
+func (r *run) unread(node, from string) bool {
+	return slices.ContainsFunc(r.callsOf(node, ""), func(c traffic.Call) bool { return c.Unread && (c.To == from || c.To == "") })
 }
 
 // wait is how long a hop gets to show something. It is no time at all where nothing could.
@@ -538,7 +547,7 @@ func (r *run) noCall(ctx context.Context, from, to string, w patience, counted b
 	if c != nil && !counted {
 		return finding{status: CantTestLocally, reason: fmt.Sprintf("%s made the call %s about %s, and nothing here shows whether that is %s.", a, c.Operation, cmp.Or(c.Resource, "something"), b)}
 	}
-	fresh, _ := r.news(from, log)
+	fresh, _, _ := r.news(from, log)
 	wrote := lastLine(fresh)
 	says := fmt.Sprintf("%s ran and made no call to %s in %s. If this test should cause one, look at %s.", a, b, waited, a)
 	switch {
@@ -604,7 +613,7 @@ func (r *run) notTaken(ctx context.Context, from, to, waited string) finding {
 	if !r.covers(to) {
 		return unseen(r.in.cantTest(from, to))
 	}
-	if slices.ContainsFunc(r.callsOf(to, ""), func(c traffic.Call) bool { return c.Unread && (c.To == from || c.To == "") }) {
+	if r.unread(to, from) {
 		return unseen(fmt.Sprintf("%s got answers that Preflight cannot read, so nothing here shows whether it took the message from %s.", b, a))
 	}
 	says := fmt.Sprintf("%s showed no sign of a start in %s after %s got the message: it made no call and wrote nothing to its log.", b, waited, a)
