@@ -7,5 +7,5 @@ RUN pip install --no-cache-dir --requirement requirements.txt
 
 COPY shared/ trips/driving.py trips/app.py ./
 
-USER 10001
+USER 10001:10001
 CMD ["python", "app.py"]

@@ -9,5 +9,5 @@ RUN pip install --no-cache-dir --requirement ${LAMBDA_TASK_ROOT}/requirements.tx
 COPY shared/fleet.py alert-handler/app.py ${LAMBDA_TASK_ROOT}/
 
 # Lambda has a user of its own for the code. Anywhere else the container would run as root without this line.
-USER 10001
+USER 10001:10001
 CMD ["app.handler"]

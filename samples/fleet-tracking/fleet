@@ -77,7 +77,7 @@ fi
 variable() { docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$services" | sed -n "s/^$1=//p"; }
 
 # The address on this computer of a port in a container, or nothing.
-published() { docker port "$1" "$2/tcp" 2>/dev/null | sed -nE 's#^(127\.0\.0\.1|0\.0\.0\.0):#http://127.0.0.1:#p' | head -n 1; }
+published() { docker port "$1" "$2/tcp" 2>/dev/null | sed -nE 's#^(127\.0\.0\.1|0\.0\.0\.0):#http://127.0.0.1:#p' | head -n 1 || true; }
 
 if [ -n "$services" ]; then
   [ -n "$api" ] || api="$(published "$services" 8080)"
@@ -132,6 +132,10 @@ fi
 docker rm --force "$name" >/dev/null 2>&1 || true
 run "" --detach "$name" python drive.py ${vehicles:+--vehicles "$vehicles"} >/dev/null
 sleep 2
-[ "$(docker inspect --format '{{.State.Running}}' "$name")" = true ] || { docker logs "$name" >&2; fail "the vehicles did not start."; }
+if [ "$(docker inspect --format '{{.State.Running}}' "$name")" != true ]; then
+  docker logs "$name" >&2
+  docker rm "$name" >/dev/null
+  fail "the vehicles did not start."
+fi
 echo "${vehicles:-6} vehicles are driving. They go on until you run: fleet stop"
 [ -z "$api" ] || echo "The live map: $api"

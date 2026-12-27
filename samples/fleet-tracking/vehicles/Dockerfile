@@ -10,5 +10,5 @@ RUN pip install --no-cache-dir --requirement mqtt.txt
 
 COPY shared/ vehicles/*.py ./
 
-USER 10001
+USER 10001:10001
 CMD ["python", "drive.py"]

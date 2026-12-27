@@ -4,6 +4,7 @@ Now and then one brakes hard, drives too fast, loses its signal in a tunnel and 
 message that nobody can read.
 """
 import argparse
+import os
 import random
 import time
 
@@ -81,7 +82,11 @@ def main():
     if not 1 <= many <= 100:
         asked.error("--vehicles has to be from 1 to 100")
     stop = fleet.stop_when_told()
-    streams = floci.wired("kinesis", "streamName")
+    try:
+        streams = floci.wired("kinesis", "streamName")
+    except Exception as error:
+        raise SystemExit(f"Floci does not answer as it should ({fleet.cause(error)}). Is it running, and is this its address: "
+                         f"{os.environ.get('AWS_ENDPOINT_URL')}") from None
     if not streams:
         raise SystemExit("IoT Core has no rule that writes to a stream here. Is the design built? Is the Region the right one?")
     vehicles = [Vehicle(f"V-{n:03}", random.Random()) for n in range(1, many + 1)]

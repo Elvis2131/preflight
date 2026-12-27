@@ -8,6 +8,6 @@ RUN pip install --no-cache-dir --requirement requirements.txt
 COPY shared/ fleet-services/app.py fleet-services/live.py ./
 COPY fleet-services/page/ page/
 
-USER 10001
+USER 10001:10001
 EXPOSE 8080
 CMD ["python", "app.py"]
