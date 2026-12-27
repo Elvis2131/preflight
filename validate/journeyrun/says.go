@@ -40,8 +40,6 @@ func (r *run) finish() {
 	switch c := r.res.Culprit; {
 	case c != nil:
 		r.close(traffic.OutcomeStopped, others(stoppedSays(r.in.name(c.NodeID), c.Says)))
-	case r.unsure != "":
-		r.close(traffic.OutcomeUnclear, r.unsure)
 	case r.late != "":
 		r.close(traffic.OutcomeUnclear, fmt.Sprintf("The test ran out of time after %s, before %s showed anything.", r.in.Limit, r.late))
 	case r.last < 0 && r.at < lastPart && r.why != "":

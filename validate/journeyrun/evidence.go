@@ -303,7 +303,7 @@ func (r *run) worked(ctx context.Context, node, from string) finding {
 	if !r.in.starts(from, node) {
 		return finding{}
 	}
-	if calls := r.callsOf(node, ""); len(calls) > 0 {
+	if calls := r.newCalls(node, ""); len(calls) > 0 {
 		return finding{status: Passed, at: calls[0].At, hold: last, reason: fmt.Sprintf("%s ran: it made the call %s.", name, calls[0].Operation)}
 	}
 	if log := r.logOf(ctx, node); len(log) > 0 {
@@ -400,17 +400,22 @@ func (r *run) wrong(ctx context.Context, from, to string, f finding, over bool) 
 
 // refused is the problem that the calls of a part about another one have, or nil.
 func (r *run) refused(ctx context.Context, node, about string) *traffic.Problem {
-	calls := r.callsOf(node, about)
-	if len(calls) == 0 || traffic.Diagnose(traffic.Facts{Node: node, Name: r.in.name, Calls: calls}) == nil {
+	calls := r.newCalls(node, about)
+	if r.refusal(node, calls) == nil {
 		return nil
 	}
 	return r.diagnose(ctx, node, calls)
 }
 
+// refusal is the problem that calls have by themselves, or nil.
+func (r *run) refusal(node string, calls []traffic.Call) *traffic.Problem {
+	return traffic.Diagnose(traffic.Facts{Node: node, Name: r.in.name, Calls: calls})
+}
+
 // broken is the problem that a part has with itself, or nil. An error with a name in the log of a function ends its run. An app goes on after
 // most of them, and so did a function that answered the test, so there it counts only when the time is over.
 func (r *run) broken(ctx context.Context, node string, over bool) *traffic.Problem {
-	p := r.diagnose(ctx, node, r.callsOf(node, ""))
+	p := r.diagnose(ctx, node, r.newCalls(node, ""))
 	if p == nil || p.Kind == traffic.KindStopped || over {
 		return p
 	}
@@ -541,6 +546,7 @@ func (r *run) noCall(ctx context.Context, from, to string, w patience, counted b
 		wrote = ""
 		says = fmt.Sprintf("%s made the call %s about %s, and none to %s in %s.", a, c.Operation, cmp.Or(c.Resource, "something else"), b, waited)
 	case w.alike > 0 && wrote != "":
+		r.others = false // what every start of it does, it does with this message too
 		says = fmt.Sprintf("%s was started %d times, wrote \"%s\" each time and made no call to %s.", a, w.alike, wrote, b)
 	case wrote != "": // it often says why, so it comes first
 		says = fmt.Sprintf("%s wrote \"%s\" and made no call to %s in %s.", a, wrote, b, waited)

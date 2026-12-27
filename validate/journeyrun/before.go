@@ -62,6 +62,11 @@ func (r *run) lookBefore(ctx context.Context) {
 	from, others := in.Past.since(now)
 	r.others = others
 	path := slices.Concat(r.groups[r.at:]...)
+	for _, c := range in.Evidence.CallsSince(now.Add(-lookBack)) {
+		if c.Failed() && in.function(c.From) && c.From != r.entry {
+			r.oldCalls[sameCall(c)] = true
+		}
+	}
 	for _, node := range path {
 		if !in.linked(node) || !r.covers(node) {
 			continue
@@ -119,21 +124,60 @@ func (r *run) news(node string, log []string) (fresh []string, old string) {
 	return fresh, old
 }
 
-// already names the function at one end of a hop that goes on failing as it did before the test, with the error. It may be busy with an
-// earlier message: Floci gives a function the same records of a stream until it takes them (KinesisEventSourcePoller, 2.2.0).
-func (r *run) already(ctx context.Context, h Hop) (node, old string) {
+// failure is what is the same about a call each time that it fails.
+type failure struct {
+	from, to, service, operation, resource, kind string
+	status                                       int
+}
+
+func sameCall(c traffic.Call) failure {
+	return failure{c.From, c.To, c.Service, c.Operation, c.Resource, c.ErrorType, c.Status}
+}
+
+// newCalls are the calls of a part since the test, without those that fail as they did before it.
+func (r *run) newCalls(node, about string) []traffic.Call {
+	return slices.DeleteFunc(r.callsOf(node, about), func(c traffic.Call) bool { return c.Failed() && r.oldCalls[sameCall(c)] })
+}
+
+// already names the part at one end of a hop that goes on failing as it did before the test, and the error when its log has one. It may be
+// busy with an earlier message: Floci gives a function the same records of a stream until it takes them (KinesisEventSourcePoller, 2.2.0).
+// An app can write an error now and then and work all the same, so it counts only when the time is over.
+func (r *run) already(ctx context.Context, h Hop, over bool) (node, old string) {
 	if r.deadEnd(h.From) != "" {
 		return "", ""
 	}
 	for _, node := range []string{h.From, h.To} {
-		if !r.in.function(node) || node == r.entry || node == h.To && !r.in.starts(h.From, node) {
+		switch in := r.in; {
+		case node == r.entry || !in.linked(node):
+			continue
+		case in.container(node) && !(over && r.wait(h.From, h.To) > 0 && (node == h.From || in.asked(h.From))), in.function(node) && node == h.To && !in.starts(h.From, node):
 			continue
 		}
 		if _, old := r.news(node, r.logOf(ctx, node)); old != "" {
 			return node, old
 		}
+		if calls := r.callsOf(node, ""); len(r.newCalls(node, "")) < len(calls) && r.refusal(node, calls) != nil {
+			return node, ""
+		}
 	}
 	return "", ""
+}
+
+// stuck is the problem of a function that goes on failing as it did before the test. Nothing shows whether it had this message yet, so that
+// is no failure of the step. But it fails now, and from a stream no message gets past it, so it is what the person has to look at.
+func (r *run) stuck(ctx context.Context, node, old string) *traffic.Problem {
+	name := r.in.name(node)
+	p := traffic.Diagnose(traffic.Facts{Node: node, Name: r.in.name, Calls: r.callsOf(node, ""), Log: r.logOf(ctx, node), At: time.Now().UTC()})
+	if p == nil {
+		p = &traffic.Problem{NodeID: node, Kind: traffic.KindError, Says: name + " failed: " + old, Detail: old, At: time.Now().UTC()}
+	}
+	who := "It"
+	if p.NodeID != node {
+		who = name
+	}
+	p.Says = strings.TrimSuffix(p.Says, ".") + ". " + who + " had this error before the test too, so it may still be busy with an earlier message."
+	r.others = false // that says it already
+	return p
 }
 
 // withOthers adds to what is said about a test that not all of it has to be from the test.

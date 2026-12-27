@@ -55,15 +55,16 @@ type run struct {
 	dead   map[string]string
 	beyond map[string]bool
 
-	old    map[string]map[string]bool // the errors that the log of a part had before the test
-	others bool                       // other traffic is running
-	signs  map[string]sign            // the newest sign of life of the functions that are waited for
+	old map[string]map[string]bool // the errors that the log of a part had before the test
+	// oldCalls are the calls of functions that failed before it.
+	oldCalls map[failure]bool
+	others   bool            // other traffic is running
+	signs    map[string]sign // the newest sign of life of the functions that are waited for
 
-	last   int // the hop that passed last, or -1
-	late   string
-	why    string // why nothing was seen behind the entry, when that can be said
-	unsure string // why nobody can say how it ended, although something was seen
-	ended  bool
+	last  int // the hop that passed last, or -1
+	late  string
+	why   string // why nothing was seen behind the entry, when that can be said
+	ended bool
 }
 
 // Run executes one journey. It never returns an error: whatever could not be done is a hop that says so. However it ends, the feed hears
@@ -113,7 +114,7 @@ func begin(in Input) *run {
 	in.Poll = cmp.Or(in.Poll, 200*time.Millisecond)
 	now := time.Now()
 	r := &run{in: in, id: newID(), at: -1, last: -1, sentAt: now, since: now, end: now.Add(in.Limit), before: map[string]int{}, got: map[string]bool{},
-		signs: map[string]sign{}, dead: map[string]string{}, beyond: map[string]bool{}, old: map[string]map[string]bool{},
+		signs: map[string]sign{}, dead: map[string]string{}, beyond: map[string]bool{}, old: map[string]map[string]bool{}, oldCalls: map[failure]bool{},
 		res: Result{JourneyID: in.Journey.ID, Hops: []Hop{}, TimingLabel: MeasuredLabel, StartedAt: now.UTC(),
 			Provenance: core.NewFunctionalObservation("validate/journeyrun", core.Rung2Emulated)}}
 	for _, g := range in.Journey.Path {
@@ -328,7 +329,7 @@ func (r *run) follow(ctx context.Context, i int, began time.Time) finding {
 		if missed {
 			p = r.wrong(ctx, h.From, h.To, f, over && !w.short)
 		}
-		node, old := r.already(ctx, h)
+		node, old := r.already(ctx, h, over)
 		if ctx.Err() != nil {
 			return finding{}
 		}
@@ -338,7 +339,7 @@ func (r *run) follow(ctx context.Context, i int, began time.Time) finding {
 		if f.status != Passed {
 			held = time.Time{}
 		}
-		if old == "" {
+		if node == "" {
 			again = time.Time{}
 		}
 		switch {
@@ -364,10 +365,9 @@ func (r *run) follow(ctx context.Context, i int, began time.Time) finding {
 				f = finding{status: CantTestLocally, reason: onlyBehind, reached: true}
 			}
 			return f
-		case old != "" && (over || !again.IsZero() && now.Sub(again) >= r.in.Settle):
-			r.unsure = r.in.name(node) + " had this error before the test already: " + strings.TrimSuffix(old, ".") +
-				". It can be about an earlier message, so nothing here shows what became of this one."
-			return finding{status: CantTestLocally, reason: r.unsure, ends: "nothing shows what " + r.in.name(node) + " did with it"}
+		case node != "" && (over || !again.IsZero() && now.Sub(again) >= r.in.Settle):
+			p := r.stuck(ctx, node, old)
+			return finding{status: CantTestLocally, reason: p.Says, problem: p}
 		case over && w.short:
 			r.late = cmp.Or(r.late, r.in.name(h.To))
 			return finding{status: CantTestLocally, reason: "The test ran out of time after " + r.in.Limit.String() + ", before this step could show anything."}
@@ -377,7 +377,7 @@ func (r *run) follow(ctx context.Context, i int, began time.Time) finding {
 				f = finding{status: CantTestLocally, reason: onlyBehind}
 			}
 			return f
-		case old != "" && again.IsZero():
+		case node != "" && again.IsZero():
 			again = now
 		}
 		r.tellSoFar(i, now)
@@ -539,14 +539,14 @@ func (r *run) lost(node string) bool {
 func (r *run) settle(i int, f finding) {
 	h := &r.res.Hops[i]
 	h.Status, h.Reason, h.NotReached = f.status, f.reason, f.notReached
+	if r.res.Culprit == nil {
+		r.res.Culprit = f.problem
+	}
 	switch f.status {
 	case Passed:
 		ms := max(f.at.Sub(r.sentAt).Milliseconds(), 0)
 		h.MeasuredMs, r.got[h.To], r.last = &ms, true, i
 	case Failed:
-		if r.res.Culprit == nil {
-			r.res.Culprit = f.problem
-		}
 	default:
 		r.why = cmp.Or(r.why, f.why)
 		switch why := cmp.Or(r.deadEnd(h.From), f.ends); {

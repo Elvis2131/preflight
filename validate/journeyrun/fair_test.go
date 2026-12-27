@@ -152,7 +152,14 @@ func TestRun_OtherTrafficOnThePath(t *testing.T) {
 		again = append(again, line{at, keyError})
 	}
 	busy := []traffic.Call{went(-3000, "writer", "positions", "PutItem", 1), went(300, "writer", "positions", "PutItem", 1)}
-	const unsure = "Position writer had this error before the test already: KeyError: 'lat'. It can be about an earlier message, so nothing here shows what became of this one."
+	const stuck = " It had this error before the test too, so it may still be busy with an earlier message."
+	var noTable []traffic.Call // the code names a table that is not there, and fails with it
+	var noTableLog []line
+	for at := int64(-8000); at < 20000; at += 1000 {
+		c := refused(went(at, "writer", "", "PutItem", 0), 400, "ResourceNotFoundException", "Requested resource not found")
+		c.Service, c.Resource = "dynamodb", "positions-old"
+		noTable, noTableLog = append(noTable, c), append(noTableLog, line{time.Duration(at) * ms, "[ERROR] ResourceNotFoundException: Requested resource not found"})
+	}
 	for name, c := range map[string]struct {
 		w    world
 		want want
@@ -163,8 +170,11 @@ func TestRun_OtherTrafficOnThePath(t *testing.T) {
 			want{hops: "passed passed passed failed", outcome: traffic.OutcomeStopped, culprit: "writer error", within: 5 * time.Second,
 				says: "Stopped at Position writer, which failed: KeyError: 'lat'." + alsoOthers}},
 		"it has an earlier message that it fails on": {world{log: map[string][]line{"writer": again}},
-			want{hops: "passed passed unseen unseen", outcome: traffic.OutcomeUnclear, within: 10 * time.Second, says: unsure,
-				reasons: []string{unsure, "The test does not get this far here: nothing shows what Position writer did with it."}}},
+			want{hops: "passed passed unseen !failed", outcome: traffic.OutcomeStopped, culprit: "writer error", within: 10 * time.Second,
+				says: "Stopped at Position writer, which failed: KeyError: 'lat'." + stuck, reasons: []string{"Position writer failed: KeyError: 'lat'." + stuck}}},
+		"it goes on asking for a table that is not there": {world{calls: noTable, log: map[string][]line{"writer": noTableLog}},
+			want{hops: "passed passed unseen !failed", outcome: traffic.OutcomeStopped, culprit: "writer refused", within: 10 * time.Second,
+				says: "Stopped at Position writer, which made the call PutItem about positions-old, and the local AWS has nothing of that name." + stuck}},
 		"it had an earlier message that it failed on, and gets over it": {world{log: map[string][]line{"writer": again[:22]}, calls: []traffic.Call{went(3000, "writer", "positions", "PutItem", 1)}},
 			want{hops: "passed passed passed passed", outcome: traffic.OutcomePassed, says: "It works: the test reached Positions in 3000 ms on this computer." + alsoOthers}},
 		"it fails on this one too, in another way": {world{log: map[string][]line{"writer": append(slices.Clone(again[:22]), line{3 * time.Second, "[ERROR] ValueError: no time"})}},
@@ -200,6 +210,18 @@ func TestRun_TheTestBeforeIsNoOtherTraffic(t *testing.T) {
 			t.Errorf("the tests say\n%s\n%s\n%s", first, second, third)
 		}
 	})
+}
+
+// Who sends the same wrong message again gets the same answer again, also from an app that takes messages from a queue.
+func TestRun_AnAppFailsTheSameWayAgain(t *testing.T) {
+	w := &world{covered: map[string]bool{"worker": true, "api": true}, log: map[string][]line{"worker": {{-5 * time.Second, "KeyError: 'lat'"}, {300 * ms, "KeyError: 'lat'"}}},
+		calls: []traffic.Call{went(50, "api", "queue", "SendMessage", 1), reads(went(200, "worker", "queue", "ReceiveMessage", 1))}}
+	in := w.input("order", "internet", "api", "queue", "worker", "orders")
+	in.Entry, in.Apps = "api", map[string]string{"api": "c-api", "worker": "c-worker"}
+	in.Request, w.answer = journeyrun.Request{Method: "POST", Path: "/orders", Port: 8080, Body: "{}"}, journeyrun.Answer{Status: 200, Ms: 50}
+	res, took := play(t, w, in)
+	check(t, res, took, want{hops: "passed passed passed unseen", outcome: traffic.OutcomeStopped, culprit: "worker error", within: 15 * time.Second,
+		says: "Stopped at Worker, which failed: KeyError: 'lat'. It had this error before the test too, so it may still be busy with an earlier message."})
 }
 
 func TestRun_PartsBesideEachOtherShareTheWork(t *testing.T) {
