@@ -258,11 +258,15 @@ func (a *AppsStage) notAsFunctions(fns []*function) []string {
 	var out []string
 	for _, w := range whyNot {
 		var all, started, told []string
+		taken := false // by a function that runs, from the same queue
 		for _, f := range fns {
 			if f.verdict == w.is {
 				all = append(all, f.node)
 				if len(f.sources) > 0 {
 					started = append(started, f.node)
+					taken = taken || slices.ContainsFunc(fns, func(o *function) bool {
+						return o.verdict == runs && slices.ContainsFunc(o.sources, func(s string) bool { return slices.Contains(f.sources, s) })
+					})
 				}
 				if len(f.buses) > 0 {
 					told = append(told, f.node)
@@ -278,7 +282,11 @@ func (a *AppsStage) notAsFunctions(fns []*function) []string {
 		}
 		say := a.labels(all) + as + w.why + "."
 		if len(started) > 0 {
-			say += " No queue or stream starts " + a.labels(started) + ", and the messages stay where they are."
+			say += " No queue or stream starts " + a.labels(started)
+			if !taken {
+				say += ", and the messages stay where they are"
+			}
+			say += "."
 		}
 		if len(told) > 0 {
 			say += " An event that goes to " + a.labels(told) + " does nothing there."

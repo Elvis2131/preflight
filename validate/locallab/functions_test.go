@@ -62,8 +62,15 @@ func TestTriggers_NameWhatStartsEachFunction(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 	// Whether linked code runs is not known when this is said, so only the stand-in is named.
-	if got := triggersOff(b.Files, map[string]string{"mine": "x"}); !strings.HasPrefix(got, "No queue or stream starts Other in the local environment.") {
+	// Both are started by the same queue, so the messages may well be taken.
+	if got := triggersOff(b.Files, map[string]string{"mine": "x"}); !strings.HasPrefix(got, "No queue or stream starts Other in the local environment.") || strings.Contains(got, "messages stay") {
 		t.Errorf("the person is told %q", got)
+	}
+	if got := triggersOff(b.Files, map[string]string{"other": "x"}); strings.Contains(got, "messages stay") {
+		t.Errorf("the person is told %q", got)
+	}
+	if got := triggersOff(b.Files, nil); !strings.Contains(got, "Preflight switches its trigger off, and the messages stay where they are.") {
+		t.Errorf("nothing takes them, and the person is told %q", got)
 	}
 	if got := triggersOff(b.Files, map[string]string{"mine": "x", "other": "y"}); got != "" {
 		t.Errorf("there is no stand-in, and the person is told %q", got)

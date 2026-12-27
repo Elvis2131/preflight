@@ -561,6 +561,27 @@ func TestFunctions_ACancelledQuestionLeavesNothing(t *testing.T) {
 	l.nothingLeft()
 }
 
+// A function that runs takes the messages of its queue, also those that are meant for one that does not.
+func TestFunctions_TheMessagesOfASharedQueueDoNotStay(t *testing.T) {
+	_, url := newLocalLambda(t, map[string]string{"sha256:writer": saysNoHandler, "sha256:alert": saysNoProgram})
+	s, e, _, _ := functionStage(t, url)
+	for i := range s.Doc.Edges {
+		if s.Doc.Edges[i].ID == "e3" {
+			s.Doc.Edges[i].From = "incoming"
+		}
+	}
+	reg, _ := awsprovider.Load()
+	s.Bundle, _ = generate.Generate(s.Doc, reg)
+	emit, evs := collect()
+	if _, err := s.Run(context.Background(), e, emit); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Alert handler runs as a container and not as a function, because that takes an image that works with AWS Lambda. No queue or stream starts Alert handler."}
+	if got := say(*evs, locallab.PhaseNotice); !slices.Equal(got, want) {
+		t.Errorf("the person reads\n%q\nwant\n%q", got, want)
+	}
+}
+
 // An app that does not build is what the person reads about; nobody asks about functions then.
 func TestFunctions_NothingIsAskedWhenAnAppDoesNotBuild(t *testing.T) {
 	l, url := newLocalLambda(t, nil)

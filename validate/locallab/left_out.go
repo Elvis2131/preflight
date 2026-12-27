@@ -450,7 +450,33 @@ func triggersOff(files map[string][]byte, linked map[string]string) string {
 	if len(functions) == 0 {
 		return ""
 	}
-	return "No queue or stream starts " + listOf(functions) + " in the local environment. A function there is a stand-in that does nothing, so Preflight switches its trigger off, and the messages stay where they are. In the export as code the trigger is on."
+	stay := ", and the messages stay where they are"
+	if sharesWithLinked(files, linked) {
+		stay = ""
+	}
+	return "No queue or stream starts " + listOf(functions) + " in the local environment. A function there is a stand-in that does nothing, so Preflight switches its trigger off" + stay + ". In the export as code the trigger is on."
+}
+
+// sharesWithLinked reports whether a queue or stream of a stand-in also starts a function with code of its own. That one may run, and
+// then it takes the messages.
+func sharesWithLinked(files map[string][]byte, linked map[string]string) bool {
+	parts, _ := partsOf(files)
+	mine, others := map[string]bool{}, map[string]bool{}
+	for function, sources := range triggers(parts, triggerType) {
+		to := others
+		if _, ok := linked[function]; ok {
+			to = mine
+		}
+		for _, s := range sources {
+			to[s] = true
+		}
+	}
+	for s := range mine {
+		if others[s] {
+			return true
+		}
+	}
+	return false
 }
 
 // functionsBehind are the functions that resources of a type lead to, by the names the person gave them. linked are the functions with
