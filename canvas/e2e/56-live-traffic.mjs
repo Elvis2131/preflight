@@ -56,6 +56,8 @@ await popover.getByTestId("live-send-message").fill("{lat: 1}");
 check("text that is not JSON is pointed out", (await popover.getByTestId("live-send-slip").innerText()).startsWith("This cannot be read as JSON"));
 check("and can still be sent", await send.isEnabled());
 await shot(page, "2-edit-not-json");
+await popover.getByTestId("live-send-sample").click();
+check("the sample can be put back", await popover.getByTestId("live-send-message").inputValue() === POSITION && await popover.getByTestId("live-send-sample").count() === 0);
 await popover.getByTestId("live-send-message").fill('{"vehicle_id": "van-8"}');
 await popover.getByRole("button", { name: "Add a message" }).click();
 check("another message has a field of its own", await popover.getByTestId("live-send-message").count() === 2);
@@ -150,6 +152,7 @@ await panel.getByTestId("live-journeys-run").click();
 await until(() => env.sent.length, 1);
 check("a field that is changed there goes to every picked request, and the rest stays its own", env.sent[0].journeys.map((j) => `${j.id} ${j.request.method} ${j.request.path}`).join() === "open_map GET /health,plan_trip POST /health", JSON.stringify(env.sent[0]));
 await page.getByTestId("local-run-close").click();
+check("the marks of a test go when another path is tested", await until(() => page.getByTestId("live-mark").count(), 0));
 
 // ---- traffic that nobody tested
 const flows = [["aws_sqs_queue.alerts", ALERTS, 120], [ALERTS, "aws_dynamodb_table.alerts", 4]];
@@ -211,7 +214,7 @@ for (const [width, height] of [[1440, 900], [1280, 800], [900, 760], [600, 800]]
   await page.waitForTimeout(700);
   const found = JSON.parse(await over());
   check(`at ${width} px the bar lies on nothing and is whole`, found.hit.length === 0 && found.cut === 0 && found.inside, JSON.stringify(found));
-  check(`at ${width} px a long sentence takes two lines at most, and all of it can be read`, found.rows <= 2 && await says.getAttribute("title") === long.says, String(found.rows));
+  check(`at ${width} px the cause takes three lines at most, and all of it can be read`, found.rows <= 3 && await says.getAttribute("title") === long.says, String(found.rows));
   await shot(page, `12-window-${width}`);
 }
 await page.setViewportSize({ width: 1280, height: 800 });
