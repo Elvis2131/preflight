@@ -9,10 +9,11 @@ It is small on purpose. Python 3.14, no framework, and `boto3` as the only libra
 
 ## Try it
 
-Run Preflight as the part **Without Docker** of the [quick start](../../README.md#quick-start) says, with what its table names
-for the local environment. The Docker image of Preflight has no sample code, so there you do not get the button of step 2. Docker
-itself is needed all the same: the parts and the vehicles run in containers. To see the three functions work, start the Floci in
-[samples/floci](../floci/README.md) first and choose it under **Settings**.
+Open **Without Docker** in the [quick start](../../README.md#quick-start) and run Preflight that way, with what the table there
+lists for the local environment. The Docker image of Preflight has no sample code, so the button of step 2 is missing there. You
+still need Docker itself, because the parts and the vehicles run in containers.
+
+To see the three functions work, start the Floci in [samples/floci](../floci/README.md) first and choose it under **Settings**.
 
 1. In Preflight, start from the template **Fleet tracking platform**.
 2. Press **Use the sample code**. That links the folders here to their boxes, as [preflight.json](preflight.json) says.
@@ -43,10 +44,10 @@ Start with `fleet check`. It prints one line for each step and ends with 1 when 
 
 It leaves a vehicle `CHECK-1` with one short trip and one alert behind each time.
 
-All parts write their log as lines of JSON: `docker logs <container>`. For a function that runs in
-[samples/floci](../floci/README.md), look in its console instead, because Floci removes the container when the function runs too
-long or cannot start, and after five quiet minutes. Open http://localhost:4500, choose **CloudWatch Logs** and the group of the
-function, such as `/aws/lambda/preflight-alert-handler`, and press **Run query**.
+All parts write their log as lines of JSON: `docker logs <container>`. A function in [samples/floci](../floci/README.md) is
+different. Floci removes its container when it runs too long or cannot start, and after five quiet minutes. Read its log in the
+console: open http://localhost:4500, choose **CloudWatch Logs** and the group of the function, such as
+`/aws/lambda/preflight-alert-handler`, and press **Run query**.
 
 Whether the three functions are started by their queue or stream depends on your Floci: it can only run functions when it may
 start containers. The one that Preflight starts may not. [samples/floci](../floci/README.md) sets up one that can, and Preflight

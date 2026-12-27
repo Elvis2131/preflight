@@ -71,7 +71,7 @@ PREFLIGHT_RUNNERD_URL=http://host.docker.internal:8097 docker compose up --build
 
 This is for Docker Desktop, where a container can reach a program that listens on your computer only. With Docker Engine on Linux it can't, so run [without Docker](../README.md#quick-start) there if you need the local environment.
 
-The image has no sample code, so **Use the sample code** is not offered. For the [fleet tracking sample](../samples/fleet-tracking/README.md), run Preflight [without Docker](../README.md#quick-start).
+The image has no sample code, so the button **Use the sample code** is missing. For the [fleet tracking sample](../samples/fleet-tracking/README.md), run Preflight [without Docker](../README.md#quick-start).
 
 ## Check the image
 

@@ -105,6 +105,10 @@ class Unit(unittest.TestCase):
         sent = [call.args for call in self.unit.client.publish.call_args_list]
         return [json.loads(data)["id"] for topic, data in sent if topic == "fleet/V-001/answers"]
 
+    def test_asks_for_its_commands_when_it_is_connected(self):
+        self.unit.client.on_connect(self.unit.client, None, None, mock.Mock(is_failure=False), None)
+        self.unit.client.subscribe.assert_called_once_with("fleet/V-001/commands", qos=1)
+
     def test_a_command_that_comes_twice_is_done_once_and_answered_twice(self):
         asked = command()
         self.arrives(asked)
@@ -173,6 +177,12 @@ class Checking(unittest.TestCase):
         said = self.said.getvalue()
         self.assertEqual((end.exception.code, said.count("\nok  "), said.count("\nMISSING  ")), (1, 3, 8), said)
         self.assertTrue(said.endswith("\n8 of the steps did not work.\n"), said)
+
+    def test_tells_a_wrong_answer_of_the_api_from_none(self):
+        self.check.ask_api = mock.Mock(side_effect=[(202, {}), UNAVAILABLE])
+        self.check.check_command()
+        self.assertEqual([line[:8].strip() for line in self.said.getvalue().splitlines() if line[0] != " "], ["WRONG", "MISSING"])
+        self.assertEqual(self.check.failed, 2)
 
     def test_the_answer_of_the_vehicle_may_take_a_while(self):
         self.check.patience, self.check.received = 60, {"c-1": command()}

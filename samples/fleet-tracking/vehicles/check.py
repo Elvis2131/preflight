@@ -226,7 +226,7 @@ class Check:
     @staticmethod
     def same(found, sent):
         if not found:
-            raise Missing("It was there and is gone.")
+            raise Missing("The position was there and is gone.")
         different = [f"{name} is {found.get(name)!r} and was sent as {sent[name]!r}" for name in
                      ("at", "lat", "lon", "speed_kmh", "heading", "ignition") if found.get(name) != sent[name]]
         if different:
@@ -320,6 +320,8 @@ class Check:
 
     @staticmethod
     def is_status(status, wanted):
+        if status == 503:  # it could not do it, mostly because AWS did not answer
+            raise Missing("The fleet API answered that it does not work right now. Look at the log of the fleet services.")
         if status != wanted:
             raise Wrong(f"the fleet API answered with {status} and not with {wanted}")
 
