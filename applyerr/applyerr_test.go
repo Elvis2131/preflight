@@ -96,6 +96,19 @@ func TestClassify_WhatTheLocalAWSDoesNotHave(t *testing.T) {
 	}
 }
 
+// What Floci 2.2.0 answers when an earlier environment left something behind, seen on 2026-12-27.
+func TestClassify_WhatIsThereAlready(t *testing.T) {
+	for raw, want := range map[string]Class{
+		"creating Athena WorkGroup (preflight-reports): operation error Athena: CreateWorkGroup, https response error StatusCode: 400, InvalidRequestException: WorkGroup already exists": ClassNameTaken,
+		"api error BucketAlreadyOwnedByYou: Your previous request to create the named bucket succeeded":                                                                                   ClassNameTaken,
+		"api error InvalidPermission.Duplicate: the specified rule already exists":                                                                                                        ClassUnknown,
+	} {
+		if got := classify(raw); got != want {
+			t.Errorf("%q = %s, want %s", raw, got, want)
+		}
+	}
+}
+
 func TestExplanations_AreWhatHappenedAndWhatToDo(t *testing.T) {
 	for class, text := range explanations {
 		if what, todo, ok := strings.Cut(text, ". "); !ok || what == "" || !strings.HasSuffix(todo, ".") {
